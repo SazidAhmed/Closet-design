@@ -2,17 +2,14 @@
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import NewDesignModal from "./NewDesignModal.vue";
+import SaveAsModal from "./SaveAsModal.vue";
 import {
   Undo2,
   Redo2,
   Save,
+  SaveAll,
   FolderOpen,
   FilePlus,
-  Share2,
-  Maximize,
-  Settings,
-  HelpCircle,
-  LogIn,
 } from "lucide-vue-next";
 
 const props = withDefaults(
@@ -33,16 +30,17 @@ const emit = defineEmits<{
   (e: "save"): void;
   (e: "undo"): void;
   (e: "redo"): void;
-  (e: "share"): void;
-  (e: "fullscreen"): void;
-  (e: "settings"): void;
-  (e: "help"): void;
 }>();
 
 const isNewDesignModalOpen = ref(false);
+const isSaveAsModalOpen = ref(false);
 
 function handleNew() {
   isNewDesignModalOpen.value = true;
+}
+
+function handleSaveAs() {
+  isSaveAsModalOpen.value = true;
 }
 
 function handleNewDesignCreated() {
@@ -70,6 +68,9 @@ function handleNewDesignCreated() {
         </button>
         <button class="toolbar-btn" title="Open Design" @click="$emit('open')">
           <FolderOpen :size="18" />
+        </button>
+        <button class="toolbar-btn" title="Save As" @click="handleSaveAs">
+          <SaveAll :size="18" />
         </button>
         <button
           class="toolbar-btn"
@@ -126,16 +127,6 @@ function handleNewDesignCreated() {
         >
           <Redo2 :size="18" />
         </button>
-
-        <div class="toolbar-divider" />
-
-        <button
-          class="toolbar-btn"
-          title="Share Design"
-          @click="$emit('share')"
-        >
-          <Share2 :size="18" />
-        </button>
       </div>
     </div>
 
@@ -143,33 +134,16 @@ function handleNewDesignCreated() {
       <slot name="title" />
     </div>
 
-    <div class="toolbar-right">
-      <button
-        class="toolbar-btn"
-        title="Fullscreen"
-        @click="$emit('fullscreen')"
-      >
-        <Maximize :size="18" />
-      </button>
-      <button class="toolbar-btn" title="Settings" @click="$emit('settings')">
-        <Settings :size="18" />
-      </button>
-      <button class="toolbar-btn" title="Help" @click="$emit('help')">
-        <HelpCircle :size="18" />
-      </button>
-
-      <div class="toolbar-divider" />
-
-      <button class="toolbar-btn sign-in-btn" title="Sign In">
-        <LogIn :size="18" />
-        <span>Sign In</span>
-      </button>
-    </div>
+    <div class="toolbar-right" />
 
     <NewDesignModal
       :open="isNewDesignModalOpen"
       @close="isNewDesignModalOpen = false"
       @created="handleNewDesignCreated"
+    />
+    <SaveAsModal
+      :open="isSaveAsModalOpen"
+      @close="isSaveAsModalOpen = false"
     />
   </header>
 </template>

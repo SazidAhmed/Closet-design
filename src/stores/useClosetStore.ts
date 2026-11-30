@@ -1104,6 +1104,102 @@ export const useClosetStore = defineStore('closet', {
       return { saved: true, data }
     },
 
+    async saveClosetAs(targetName: string): Promise<{
+      saved: boolean
+      reason?: 'invalid_name' | 'unauthenticated' | 'error'
+      data?: any
+    }> {
+      const trimmed = targetName.trim()
+      if (!trimmed) {
+        return { saved: false, reason: 'invalid_name' }
+      }
+
+      const { useAppStore } = await import('./useAppStore')
+      const appStore = useAppStore()
+      const hasToken =
+        (typeof localStorage !== 'undefined' && Boolean(localStorage.getItem('access_token'))) ||
+        Boolean(appStore.token)
+      if (!hasToken) {
+        return { saved: false, reason: 'unauthenticated' }
+      }
+
+      if (_saveBackendDebounceTimer) {
+        clearTimeout(_saveBackendDebounceTimer)
+        _saveBackendDebounceTimer = null
+      }
+
+      try {
+        const { default: ClosetService } = await import('../services/ClosetService')
+        const { useRoomStore } = await import('./useRoomStore')
+        const roomStore = useRoomStore()
+        const roomPayload = roomStore.$state
+          ? JSON.parse(JSON.stringify(roomStore.$state))
+          : undefined
+
+        const newId =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `closet-${Date.now()}`
+
+        const towersClone: Tower[] = JSON.parse(JSON.stringify(this.towers || []))
+        const cabinetClone = this.cabinet ? JSON.parse(JSON.stringify(this.cabinet)) : undefined
+        const materialsClone = this.materials ? JSON.parse(JSON.stringify(this.materials)) : undefined
+
+        const payload = {
+          id: newId,
+          name: trimmed,
+          shelves: towersClone,
+          room: roomPayload,
+          cabinet: cabinetClone,
+          materials: materialsClone,
+          total_price: 0.0,
+          status: 'draft',
+        }
+
+        const saved = await ClosetService.saveCloset(payload)
+        if (!saved) {
+          return { saved: false, reason: 'error' }
+        }
+
+        const savedId = saved.id || newId
+        const savedName = saved.name || trimmed
+        const now = new Date().toISOString()
+
+        const record: ClosetRecord = {
+          id: savedId,
+          name: savedName,
+          createdAt: saved.created_at || now,
+          updatedAt: saved.updated_at || now,
+          shelves: towersClone,
+          towers: JSON.parse(JSON.stringify(towersClone)),
+          room: roomPayload,
+          cabinet: cabinetClone,
+          materials: materialsClone,
+        }
+
+        if (!Array.isArray(this.closets)) {
+          this.closets = []
+        }
+        const existingIdx = this.closets.findIndex(
+          (c) => c.id === savedId || c.name.toLowerCase() === savedName.toLowerCase(),
+        )
+        if (existingIdx !== -1) {
+          this.closets[existingIdx] = record
+        } else {
+          this.closets.push(record)
+        }
+
+        this.currentClosetId = savedId
+        this.currentClosetName = savedName
+
+        this.persistToLocalStorageOnly()
+        return { saved: true, data: saved }
+      } catch (e) {
+        console.warn('[useClosetStore] saveClosetAs error:', e)
+        return { saved: false, reason: 'error' }
+      }
+    },
+
     async openClosetDesign(record: {
       id: string
       name: string
