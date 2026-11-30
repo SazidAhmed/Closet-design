@@ -37,6 +37,7 @@ import {
 } from '../features/closet/domain/types/material'
 import type { ClosetTypeName } from '../features/closet/domain/closetTypes'
 import { getClosetType } from '../features/closet/domain/closetTypes'
+import { createDefaultRoom } from '../features/closet/domain/types/room'
 
 type ClosetStoreState = ClosetStateV2 & {
   /** Live catalog categories loaded from the backend (both door modes). */
@@ -1414,17 +1415,40 @@ export const useClosetStore = defineStore('closet', {
       return this.createCloset(name)
     },
 
-    async startNewDesign(name: string): Promise<ClosetRecord> {
-      const trimmed = name.trim() || 'My Closet'
-
+    async startNewDesign() {
       if (_saveBackendDebounceTimer) {
         clearTimeout(_saveBackendDebounceTimer)
         _saveBackendDebounceTimer = null
       }
 
+      this.currentClosetId = null
+      this.currentClosetName = ''
       this.towers = []
       this.materials = createDefaultClosetMaterials()
       this.doorOptions = createDefaultDoorOptions()
+
+      try {
+        const { useHistoryStore } = await import('./useHistoryStore')
+        const historyStore = useHistoryStore()
+        historyStore._replaying = true
+        if (historyStore._saveTimer !== null) {
+          clearTimeout(historyStore._saveTimer)
+          historyStore._saveTimer = null
+        }
+        historyStore.undoStack.splice(0)
+        historyStore.redoStack.splice(0)
+        historyStore.clearSave()
+      } catch {
+        // Ignore if history store is not active in unit tests
+      }
+
+      try {
+        const { useRoomStore } = await import('./useRoomStore')
+        const roomStore = useRoomStore()
+        roomStore.setRoom(createDefaultRoom())
+      } catch {
+        // Ignore if room store is not active in unit tests
+      }
 
       try {
         const { useSelectionStore } = await import('./useSelectionStore')
@@ -1434,16 +1458,21 @@ export const useClosetStore = defineStore('closet', {
         // Ignore if selection store is not active in unit tests
       }
 
+      this.persistToLocalStorageOnly()
+
       try {
         const { useHistoryStore } = await import('./useHistoryStore')
         const historyStore = useHistoryStore()
-        historyStore.undoStack.splice(0)
-        historyStore.redoStack.splice(0)
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            historyStore._replaying = false
+          })
+        } else {
+          historyStore._replaying = false
+        }
       } catch {
         // Ignore if history store is not active in unit tests
       }
-
-      return this.createCloset(trimmed, false)
     },
 
     setClosetName(name: string) {

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { ref, watch } from "vue";
 import { AlertTriangle } from "lucide-vue-next";
 import { useClosetStore } from "../stores/useClosetStore";
-import type { ClosetRecord } from "../features/closet/domain/schema";
 
 const props = defineProps<{
   open: boolean;
@@ -10,22 +9,16 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "close"): void;
-  (e: "created", design: ClosetRecord): void;
+  (e: "confirm"): void;
 }>();
 
 const closetStore = useClosetStore();
-
-const step = ref<"confirm" | "name">("confirm");
-const closetNameInput = ref("");
-const closetNameInputRef = ref<HTMLInputElement | null>(null);
 const isSubmitting = ref(false);
 
 watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
-      step.value = "confirm";
-      closetNameInput.value = "";
       isSubmitting.value = false;
     }
   },
@@ -37,28 +30,12 @@ function handleNo() {
   emit("close");
 }
 
-function handleYes() {
-  step.value = "name";
-  closetNameInput.value = "";
-  nextTick(() => {
-    closetNameInputRef.value?.focus();
-    closetNameInputRef.value?.select();
-  });
-}
-
-function handleCancelName() {
+async function handleYes() {
   if (isSubmitting.value) return;
-  emit("close");
-}
-
-async function handleProceed() {
-  const name = closetNameInput.value.trim();
-  if (!name || isSubmitting.value) return;
-
   isSubmitting.value = true;
   try {
-    const created = await closetStore.startNewDesign(name);
-    emit("created", created);
+    await closetStore.startNewDesign();
+    emit("confirm");
     emit("close");
   } finally {
     isSubmitting.value = false;
@@ -73,11 +50,10 @@ async function handleProceed() {
       class="dialog-overlay"
       role="dialog"
       aria-modal="true"
-      :aria-label="step === 'confirm' ? 'Start New Design' : 'Enter Closet Name'"
+      aria-label="Start New Design"
       @click.self="handleNo"
     >
-      <!-- Step 1: Confirmation Popup -->
-      <div v-if="step === 'confirm'" class="dialog-box closet-name-dialog-box">
+      <div class="dialog-box closet-name-dialog-box">
         <div class="confirm-header">
           <div class="confirm-icon-wrap">
             <AlertTriangle :size="24" class="confirm-icon" />
@@ -95,6 +71,7 @@ async function handleProceed() {
             type="button"
             class="dialog-btn cancel"
             data-testid="new-design-no"
+            :disabled="isSubmitting"
             @click="handleNo"
           >
             No
@@ -103,51 +80,10 @@ async function handleProceed() {
             type="button"
             class="dialog-btn apply"
             data-testid="new-design-yes"
+            :disabled="isSubmitting"
             @click="handleYes"
           >
             Yes
-          </button>
-        </div>
-      </div>
-
-      <!-- Step 2: Enter Closet Name Popup -->
-      <div v-else class="dialog-box closet-name-dialog-box">
-        <h3 class="dialog-title">Enter Closet Name</h3>
-        <p class="dialog-desc">
-          Provide a name for this closet to organize and build your design.
-        </p>
-
-        <div class="dialog-input-group">
-          <input
-            ref="closetNameInputRef"
-            v-model="closetNameInput"
-            type="text"
-            class="dialog-text-input"
-            data-testid="new-design-name-input"
-            placeholder="Enter closet name"
-            @keydown.enter.prevent="handleProceed"
-            @keydown.esc="handleCancelName"
-          />
-        </div>
-
-        <div class="dialog-actions">
-          <button
-            type="button"
-            class="dialog-btn cancel"
-            data-testid="new-design-cancel"
-            :disabled="isSubmitting"
-            @click="handleCancelName"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            class="dialog-btn apply"
-            data-testid="new-design-proceed"
-            :disabled="!closetNameInput.trim() || isSubmitting"
-            @click="handleProceed"
-          >
-            Proceed
           </button>
         </div>
       </div>
@@ -219,33 +155,6 @@ async function handleProceed() {
 .confirm-desc {
   color: #94a3b8;
   margin-bottom: 0;
-}
-
-.dialog-input-group {
-  margin-bottom: 24px;
-}
-
-.dialog-text-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.85);
-  color: #f1f5f9;
-  font-size: 14px;
-  font-weight: 500;
-  outline: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.dialog-text-input:focus {
-  border-color: #fbbf24;
-  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.2);
-}
-
-.dialog-text-input::placeholder {
-  color: #64748b;
 }
 
 .dialog-actions {

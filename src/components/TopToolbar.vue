@@ -43,10 +43,10 @@ function handleSaveAs() {
   isSaveAsModalOpen.value = true;
 }
 
-function handleNewDesignCreated() {
+function handleNewDesignConfirmed() {
   emit("new");
-  if (route.path !== "/closet/build") {
-    router.push("/closet/build");
+  if (route.path !== "/closet/floorplan") {
+    router.push("/closet/floorplan");
   }
 }
 </script>
@@ -139,7 +139,7 @@ function handleNewDesignCreated() {
     <NewDesignModal
       :open="isNewDesignModalOpen"
       @close="isNewDesignModalOpen = false"
-      @created="handleNewDesignCreated"
+      @confirm="handleNewDesignConfirmed"
     />
     <SaveAsModal
       :open="isSaveAsModalOpen"
