@@ -9,6 +9,7 @@ import { useAppStore } from "../../../stores/useAppStore";
 import { useClosetStore } from "../../../stores/useClosetStore";
 import { useRoomStore } from "../../../stores/useRoomStore";
 import { useSelectionStore } from "../../../stores/useSelectionStore";
+import { useHistoryStore } from "../../../stores/useHistoryStore";
 import { useUnit } from "../../../composables/useUnit";
 import { useSaveCloset } from "../../../composables/useSaveCloset";
 import {
@@ -34,6 +35,7 @@ const appStore = useAppStore();
 const closet = useClosetStore();
 const room = useRoomStore();
 const selection = useSelectionStore();
+const historyStore = useHistoryStore();
 const { fmt, fromCm } = useUnit();
 const { saveStatus, handleSaveDesign, isOpenModalOpen, openDesignModal, closeDesignModal } = useSaveCloset();
 
@@ -1740,7 +1742,14 @@ function closeElevationView() {
 
 <template>
   <div class="build-page">
-    <TopToolbar :save-status="saveStatus" @save="handleSaveDesign" @open="openDesignModal" @new="closeElevationView">
+    <TopToolbar
+      :save-status="saveStatus"
+      @undo="historyStore.undo()"
+      @redo="historyStore.redo()"
+      @save="handleSaveDesign"
+      @open="openDesignModal"
+      @new="closeElevationView"
+    >
       <template #title>
         <div class="toolbar-title-wrap">
           <span v-if="closetTitle" class="toolbar-title-badge">

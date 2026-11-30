@@ -3,6 +3,7 @@ import { computed, onMounted } from "vue";
 import { useRoomStore } from "../stores/useRoomStore";
 import { useSelectionStore } from "../stores/useSelectionStore";
 import { useClosetStore } from "../stores/useClosetStore";
+import { useHistoryStore } from "../stores/useHistoryStore";
 import type {
   PlacedItem,
   PlacedItemCategory,
@@ -11,6 +12,7 @@ import type {
 const roomStore = useRoomStore();
 const selectionStore = useSelectionStore();
 const closetStore = useClosetStore();
+const historyStore = useHistoryStore();
 
 onMounted(() => {
   // Clamp any towers whose stored position falls outside the usable wall boundary.
@@ -798,6 +800,7 @@ function onTowerPointerDown(e: PointerEvent, towerId: string) {
     wallThickness: wall.thickness ?? 6,
   };
   (e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
+  historyStore.beginBatch();
 }
 
 function onHandlePointerDown(
@@ -838,6 +841,7 @@ function onHandlePointerDown(
     wallThickness: wall.thickness ?? 6,
   };
   (e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
+  historyStore.beginBatch();
 }
 
 function onSvgPointerMove(e: PointerEvent) {
@@ -990,7 +994,11 @@ function onSvgPointerMove(e: PointerEvent) {
 }
 
 function onSvgPointerUp() {
+  const wasDragging = dragState !== null;
   dragState = null;
+  if (wasDragging) {
+    historyStore.endBatch();
+  }
   setTimeout(() => {
     hasDragged = false;
   }, 50);

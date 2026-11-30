@@ -372,6 +372,7 @@ function startItemDrag(itemId: string, wallId: string, e: PointerEvent) {
   itemDrag.active = true;
   itemDrag.itemId = itemId;
   itemDrag.wallId = wallId;
+  historyStore.beginBatch();
 }
 
 function onItemPointerMove(e: PointerEvent) {
@@ -395,6 +396,9 @@ function onItemPointerMove(e: PointerEvent) {
 }
 
 function onItemPointerUp() {
+  if (itemDrag.active) {
+    historyStore.endBatch();
+  }
   itemDrag.active = false;
 }
 
@@ -1784,9 +1788,13 @@ function startElevationTowerDrag(towerId: string, e: PointerEvent) {
   elevationTowerDrag.startPointerX = pointerPoint.x;
 
   (e.currentTarget as Element | null)?.setPointerCapture?.(e.pointerId);
+  historyStore.beginBatch();
 }
 
 function stopElevationTowerDrag() {
+  if (elevationTowerDrag.active) {
+    historyStore.endBatch();
+  }
   elevationTowerDrag.active = false;
   elevationTowerDrag.towerId = "";
   elevationTowerDrag.offsetX = 0;

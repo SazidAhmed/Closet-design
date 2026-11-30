@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useHistoryStore } from "../stores/useHistoryStore";
 import NewDesignModal from "./NewDesignModal.vue";
 import SaveAsModal from "./SaveAsModal.vue";
 import {
@@ -23,6 +24,7 @@ const props = withDefaults(
 
 const route = useRoute();
 const router = useRouter();
+const historyStore = useHistoryStore();
 
 const emit = defineEmits<{
   (e: "new"): void;
@@ -115,6 +117,7 @@ function handleNewDesignConfirmed() {
 
         <button
           class="toolbar-btn"
+          :class="{ 'is-inactive': !historyStore.canUndo }"
           title="Undo (Ctrl+Z)"
           @click="$emit('undo')"
         >
@@ -122,6 +125,7 @@ function handleNewDesignConfirmed() {
         </button>
         <button
           class="toolbar-btn"
+          :class="{ 'is-inactive': !historyStore.canRedo }"
           title="Redo (Ctrl+Shift+Z)"
           @click="$emit('redo')"
         >
@@ -268,6 +272,10 @@ function handleNewDesignConfirmed() {
 .toolbar-btn:active {
   background: rgba(255, 255, 255, 0.12);
   transform: scale(0.96);
+}
+
+.toolbar-btn.is-inactive {
+  opacity: 0.35;
 }
 
 .toolbar-btn.is-saving {

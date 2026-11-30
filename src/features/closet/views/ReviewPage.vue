@@ -6,6 +6,7 @@ import FooterBar from '../../../components/FooterBar.vue';
 import MaterialSelectionForm from '../components/materials/MaterialSelectionForm.vue';
 import { useClosetStore } from '../../../stores/useClosetStore';
 import { useAppStore } from '../../../stores/useAppStore';
+import { useHistoryStore } from '../../../stores/useHistoryStore';
 import { useSaveCloset } from '../../../composables/useSaveCloset';
 import { validateFormCompleteness } from '../../../composables/useMaterialHelpers';
 import { Pencil, Settings } from 'lucide-vue-next';
@@ -13,6 +14,7 @@ import { toast } from 'vue-sonner';
 
 const closet = useClosetStore();
 const appStore = useAppStore();
+const historyStore = useHistoryStore();
 const { saveStatus, handleSaveDesign, isOpenModalOpen, openDesignModal, closeDesignModal } = useSaveCloset();
 
 const isEditingName = ref(false);
@@ -78,7 +80,13 @@ async function handleProceedToOrder() {
 
 <template>
   <div class="review-page">
-    <TopToolbar :save-status="saveStatus" @save="handleSaveDesign" @open="openDesignModal">
+    <TopToolbar
+      :save-status="saveStatus"
+      @undo="historyStore.undo()"
+      @redo="historyStore.redo()"
+      @save="handleSaveDesign"
+      @open="openDesignModal"
+    >
       <template #title>Material Selection</template>
     </TopToolbar>
     <OpenDesignModal :open="isOpenModalOpen" @close="closeDesignModal" />

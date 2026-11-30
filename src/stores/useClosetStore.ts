@@ -1242,6 +1242,14 @@ export const useClosetStore = defineStore('closet', {
         // Ignore if selection store is not active in unit tests
       }
 
+      try {
+        const { useHistoryStore } = await import('./useHistoryStore')
+        const historyStore = useHistoryStore()
+        historyStore.resetHistorySnapshot()
+      } catch {
+        // Ignore if history store is not active in unit tests
+      }
+
       const existingIdx = this.closets.findIndex(
         (c) => c.id === record.id || c.name.toLowerCase() === this.currentClosetName.toLowerCase()
       )
@@ -1463,6 +1471,7 @@ export const useClosetStore = defineStore('closet', {
       try {
         const { useHistoryStore } = await import('./useHistoryStore')
         const historyStore = useHistoryStore()
+        historyStore.resetHistorySnapshot()
         if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
             historyStore._replaying = false

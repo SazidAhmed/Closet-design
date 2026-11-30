@@ -13,7 +13,7 @@ const SLOTS_KEY = 'closet-design-slots'
 const MAX_HISTORY = 50
 
 export type Snapshot = {
-  closet: string // JSON-stringified closet state
+  closet: string // JSON-stringified closet design state
   room: string   // JSON-stringified room state
 }
 
@@ -24,10 +24,33 @@ export type DesignSlot = {
   snapshot: Snapshot
 }
 
+function pickDesignClosetState(closet: any) {
+  return {
+    schemaVersion: closet.schemaVersion,
+    units: closet.units,
+    closetType: closet.closetType,
+    cabinet: closet.cabinet,
+    towers: closet.towers,
+    materials: closet.materials,
+    doorOptions: closet.doorOptions,
+  }
+}
+
+function snapshotKey(snap: Snapshot): string {
+  return `${snap.closet}|${snap.room}`
+}
+
 export const useHistoryStore = defineStore('history', {
   state: () => ({
     undoStack: [] as Snapshot[],
     redoStack: [] as Snapshot[],
+    /** Last committed snapshot so we push the BEFORE state on mutation */
+    _lastSnapshot: null as Snapshot | null,
+    _lastKey: '' as string,
+    /** Batch depth for drag gestures so an entire drag is 1 undo step */
+    _batchDepth: 0,
+    /** Ensure startWatching registers at most once per store instance */
+    _watching: false,
     /** Suppress recording while we are replaying a snapshot */
     _replaying: false,
     /** Debounce timer for auto-save */
@@ -51,7 +74,7 @@ export const useHistoryStore = defineStore('history', {
       const closet = useClosetStore()
       const room = useRoomStore()
       return {
-        closet: JSON.stringify(closet.$state),
+        closet: JSON.stringify(pickDesignClosetState(closet)),
         room: JSON.stringify(room.$state),
       }
     },
@@ -61,12 +84,32 @@ export const useHistoryStore = defineStore('history', {
       try {
         const closet = useClosetStore()
         const room = useRoomStore()
+        const parsedCloset = pickDesignClosetState(JSON.parse(snap.closet))
         const parsedRoom = JSON.parse(snap.room)
         if (!parsedRoom.height || parsedRoom.height === 244 || parsedRoom.height > 180) {
           parsedRoom.height = 96
         }
-        closet.$patch(JSON.parse(snap.closet))
+
+        // $patch preserves array/object reactivity while replacing exact state
+        closet.$patch(parsedCloset)
         room.$patch(parsedRoom)
+
+        this._lastSnapshot = this._takeSnapshot()
+        this._lastKey = snapshotKey(this._lastSnapshot)
+
+        // Keep selection consistent if a tower was removed by undo/redo
+        import('./useSelectionStore')
+          .then(({ useSelectionStore }) => {
+            const selection = useSelectionStore()
+            if (
+              selection.selectedTowerId &&
+              !closet.towers.some((t) => t.id === selection.selectedTowerId)
+            ) {
+              selection.selectTower(null)
+            }
+          })
+          .catch(() => {})
+
         if (closet.syncCurrentCloset) {
           closet.syncCurrentCloset()
         }
@@ -78,31 +121,104 @@ export const useHistoryStore = defineStore('history', {
       }
     },
 
+    /**
+     * Flush any pending unrecorded live mutation onto the undoStack.
+     * Returns true if a transition was committed.
+     */
+    _commitPendingChange(): boolean {
+      if (this._replaying || this._syncInFlight || this._batchDepth > 0) return false
+      const live = this._takeSnapshot()
+      const liveKey = snapshotKey(live)
+
+      if (!this._lastSnapshot) {
+        this._lastSnapshot = live
+        this._lastKey = liveKey
+        return false
+      }
+
+      if (liveKey === this._lastKey) return false
+
+      const topSnap = this.undoStack[this.undoStack.length - 1]
+      if (!topSnap || snapshotKey(topSnap) !== this._lastKey) {
+        this.undoStack.push(this._lastSnapshot)
+        if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift()
+      }
+      // Any new change invalidates the redo stack
+      this.redoStack.splice(0)
+      this._lastSnapshot = live
+      this._lastKey = liveKey
+      return true
+    },
+
     // ── Record state change ──────────────────────────────────────────────
     /** Push the current state onto the undo stack. Call BEFORE a change. */
     record() {
       if (this._replaying) return
-      this.undoStack.push(this._takeSnapshot())
-      if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift()
+      const snap = this._takeSnapshot()
+      const key = snapshotKey(snap)
+      const topSnap = this.undoStack[this.undoStack.length - 1]
+      if (!topSnap || snapshotKey(topSnap) !== key) {
+        this.undoStack.push(snap)
+        if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift()
+      }
       // Any new change invalidates the redo stack
       this.redoStack.splice(0)
+      this._lastSnapshot = snap
+      this._lastKey = key
+    },
+
+    /** Start a drag/multi-mutation batch (records 1 step on endBatch). */
+    beginBatch() {
+      if (this._batchDepth === 0) {
+        this._commitPendingChange()
+      }
+      this._batchDepth++
+    },
+
+    /** Complete a drag/multi-mutation batch and record a single undo step. */
+    endBatch() {
+      if (this._batchDepth > 0) {
+        this._batchDepth--
+      }
+      if (this._batchDepth === 0 && this._commitPendingChange()) {
+        this.scheduleAutoSave()
+      }
+    },
+
+    /** Re-sync the baseline snapshot after loading/resetting a design. */
+    resetHistorySnapshot() {
+      this.undoStack.splice(0)
+      this.redoStack.splice(0)
+      this._batchDepth = 0
+      const live = this._takeSnapshot()
+      this._lastSnapshot = live
+      this._lastKey = snapshotKey(live)
     },
 
     // ── Undo / Redo ──────────────────────────────────────────────────────
     undo() {
+      if (this._batchDepth > 0) {
+        this._batchDepth = 0
+      }
+      this._commitPendingChange()
       if (!this.canUndo) return
       // Save current state for redo
       this.redoStack.push(this._takeSnapshot())
       const snap = this.undoStack.pop()!
       this._applySnapshot(snap)
+      this.scheduleAutoSave()
     },
 
     redo() {
+      if (this._batchDepth > 0) {
+        this._batchDepth = 0
+      }
       if (!this.canRedo) return
       // Save current state for undo
       this.undoStack.push(this._takeSnapshot())
       const snap = this.redoStack.pop()!
       this._applySnapshot(snap)
+      this.scheduleAutoSave()
     },
 
     // ── LocalStorage persistence ─────────────────────────────────────────
@@ -134,9 +250,7 @@ export const useHistoryStore = defineStore('history', {
           this.slots = JSON.parse(rawSlots)
         }
 
-        // Clear history since we loaded/restored
-        this.undoStack.splice(0)
-        this.redoStack.splice(0)
+        this.resetHistorySnapshot()
         return true
       } catch {
         return false
@@ -152,14 +266,12 @@ export const useHistoryStore = defineStore('history', {
       const snapshot = this._takeSnapshot()
       const timestamp = Date.now()
       const existing = this.slots.find(s => s.name.toLowerCase() === name.toLowerCase())
-      
+
       if (existing) {
-        // Update existing slot (or ask for confirm, but here we update)
         existing.snapshot = snapshot
         existing.timestamp = timestamp
         this.activeSlotId = existing.id
       } else {
-        // Create new slot
         const newSlot: DesignSlot = {
           id: crypto.randomUUID(),
           name,
@@ -177,10 +289,7 @@ export const useHistoryStore = defineStore('history', {
       if (slot) {
         this._applySnapshot(slot.snapshot)
         this.activeSlotId = slot.id
-        // Clear history on fresh load
-        this.undoStack.splice(0)
-        this.redoStack.splice(0)
-        // Also update the "current" auto-save so it matches
+        this.resetHistorySnapshot()
         this.saveToLocalStorage()
       }
     },
@@ -202,8 +311,6 @@ export const useHistoryStore = defineStore('history', {
 
     // ── Auto-save with debounce ──────────────────────────────────────────
     scheduleAutoSave() {
-      // Do NOT echo back data received from another tab — prevents the
-      // "one-change-behind" loop where each tab bounces saves off each other.
       if (this._syncInFlight) return
       if (this._saveTimer !== null) clearTimeout(this._saveTimer)
       this._saveTimer = setTimeout(() => {
@@ -225,12 +332,8 @@ export const useHistoryStore = defineStore('history', {
         try {
           const snap: Snapshot = JSON.parse(e.newValue)
           if (snap.closet && snap.room) {
-            // Mark that we are applying data FROM another tab so that the
-            // reactive watcher does not echo it back via scheduleAutoSave.
             this._syncInFlight = true
             this._applySnapshot(snap)
-            // Clear the flag after Vue's async watchers have had a chance to
-            // run (one rAF is enough — watchers flush before paint).
             requestAnimationFrame(() => {
               this._syncInFlight = false
             })
@@ -242,16 +345,22 @@ export const useHistoryStore = defineStore('history', {
     // ── Watch stores for changes ─────────────────────────────────────────
     /** Call once from App.vue or a plugin to start recording + auto-saving. */
     startWatching() {
-      const closet = useClosetStore()
-      const room = useRoomStore()
+      if (this._watching) return
+      this._watching = true
 
-      // Record undo snapshots and auto-save on every state change
+      const baseline = this._takeSnapshot()
+      this._lastSnapshot = baseline
+      this._lastKey = snapshotKey(baseline)
+
+      // Record undo snapshots (pushing previous baseline) and auto-save on design change
       watch(
-        () => JSON.stringify(closet.$state) + JSON.stringify(room.$state),
-        () => {
-          if (this._replaying) return
-          this.record()
-          this.scheduleAutoSave()
+        () => snapshotKey(this._takeSnapshot()),
+        (newKey) => {
+          if (this._replaying || this._syncInFlight || this._batchDepth > 0) return
+          if (newKey === this._lastKey) return
+          if (this._commitPendingChange()) {
+            this.scheduleAutoSave()
+          }
         },
       )
     },
