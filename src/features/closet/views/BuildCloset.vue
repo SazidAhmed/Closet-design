@@ -1740,7 +1740,7 @@ function closeElevationView() {
 
 <template>
   <div class="build-page">
-    <TopToolbar :save-status="saveStatus" @save="handleSaveDesign" @open="openDesignModal">
+    <TopToolbar :save-status="saveStatus" @save="handleSaveDesign" @open="openDesignModal" @new="closeElevationView">
       <template #title>
         <div class="toolbar-title-wrap">
           <span v-if="closetTitle" class="toolbar-title-badge">

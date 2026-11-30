@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { useRouter } from "vue-router";
+import { ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import NewDesignModal from "./NewDesignModal.vue";
 import {
   Undo2,
   Redo2,
@@ -22,6 +24,7 @@ const props = withDefaults(
   }
 );
 
+const route = useRoute();
 const router = useRouter();
 
 const emit = defineEmits<{
@@ -36,9 +39,17 @@ const emit = defineEmits<{
   (e: "help"): void;
 }>();
 
+const isNewDesignModalOpen = ref(false);
+
 function handleNew() {
+  isNewDesignModalOpen.value = true;
+}
+
+function handleNewDesignCreated() {
   emit("new");
-  router.push("/closet/type");
+  if (route.path !== "/closet/build") {
+    router.push("/closet/build");
+  }
 }
 </script>
 
@@ -154,6 +165,12 @@ function handleNew() {
         <span>Sign In</span>
       </button>
     </div>
+
+    <NewDesignModal
+      :open="isNewDesignModalOpen"
+      @close="isNewDesignModalOpen = false"
+      @created="handleNewDesignCreated"
+    />
   </header>
 </template>
 

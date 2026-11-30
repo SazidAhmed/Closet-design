@@ -29,7 +29,12 @@ import {
   type ClosetCatalogCategoryCode,
   type ClosetDoorMode,
 } from '../features/closet/domain/closetCatalogs'
-import type { ClosetMaterials, ArchitecturalDoorOptions } from '../features/closet/domain/types/material'
+import {
+  createDefaultClosetMaterials,
+  createDefaultDoorOptions,
+  type ClosetMaterials,
+  type ArchitecturalDoorOptions,
+} from '../features/closet/domain/types/material'
 import type { ClosetTypeName } from '../features/closet/domain/closetTypes'
 import { getClosetType } from '../features/closet/domain/closetTypes'
 
@@ -1311,6 +1316,38 @@ export const useClosetStore = defineStore('closet', {
 
     addCloset(name: string): ClosetRecord {
       return this.createCloset(name)
+    },
+
+    async startNewDesign(name: string): Promise<ClosetRecord> {
+      const trimmed = name.trim() || 'My Closet'
+
+      if (_saveBackendDebounceTimer) {
+        clearTimeout(_saveBackendDebounceTimer)
+        _saveBackendDebounceTimer = null
+      }
+
+      this.towers = []
+      this.materials = createDefaultClosetMaterials()
+      this.doorOptions = createDefaultDoorOptions()
+
+      try {
+        const { useSelectionStore } = await import('./useSelectionStore')
+        const selectionStore = useSelectionStore()
+        selectionStore.clearAll()
+      } catch {
+        // Ignore if selection store is not active in unit tests
+      }
+
+      try {
+        const { useHistoryStore } = await import('./useHistoryStore')
+        const historyStore = useHistoryStore()
+        historyStore.undoStack.splice(0)
+        historyStore.redoStack.splice(0)
+      } catch {
+        // Ignore if history store is not active in unit tests
+      }
+
+      return this.createCloset(trimmed, false)
     },
 
     setClosetName(name: string) {

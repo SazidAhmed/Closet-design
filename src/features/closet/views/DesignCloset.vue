@@ -262,7 +262,6 @@ const depthLabel = computed(() => {
       @redo="historyStore.redo()"
       @save="openSlots('save')"
       @open="openSlots('load')"
-      @new="closet.resetToDefaults()"
     >
       <template #title>Design Closet</template>
     </TopToolbar>
