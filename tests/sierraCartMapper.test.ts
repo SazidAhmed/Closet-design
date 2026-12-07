@@ -161,7 +161,7 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     expect(extractCustomPartPriceFromResponse({ part_prices: { final_price: 185 } })).toBe(185)
   })
 
-  it('merges closet room and items into existing Sierra cart without overwriting other rooms', () => {
+  it('creates a new Sierra order and room while preserving existing orders and cart items', () => {
     const existingSnapshot = {
       currentOrderId: 'order-abc',
       orders: {
@@ -175,25 +175,33 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
       },
       cart: [
         { id: 1001, orderId: 'order-abc', roomId: 'room-kitchen', type: 'cabinet', price: 300 },
-        { id: 1002, orderId: 'order-abc', roomId: 'closet-c1', type: 'cabinet', price: 999 }, // stale item for same closet
+        { id: 1002, orderId: 'order-abc', roomId: 'closet-c1', type: 'cabinet', price: 999 },
       ],
     }
 
     const merged = mergeClosetIntoCartSnapshot(existingSnapshot, {
       closetId: 'c1',
-      closetName: 'Master Closet',
+      orderName: 'Client Order 2026',
+      roomName: 'Master Closet',
+      closetName: 'Fallback Name',
       roomMaterials: { box_materials: { id: 1 } },
       items: [{ type: 'cabinet', price: 500, lineSubtotal: 500, quantity: 1 }],
     })
 
-    expect(merged.currentOrderId).toBe('order-abc')
-    expect(merged.selectedRoomId).toBe('closet-c1')
+    expect(merged.currentOrderId).not.toBe('order-abc')
+    expect(merged.selectedRoomId).toMatch(/^room-/)
     expect(merged.orders['order-abc'].rooms['room-kitchen']).toBeDefined()
-    expect(merged.orders['order-abc'].rooms['closet-c1'].name).toBe('Master Closet')
-    // Kitchen item preserved, stale closet-c1 item replaced with new one
-    expect(merged.cart).toHaveLength(2)
-    expect(merged.cart.find((i) => i.roomId === 'room-kitchen')?.price).toBe(300)
-    expect(merged.cart.find((i) => i.roomId === 'closet-c1')?.price).toBe(500)
+    expect(merged.orders[merged.currentOrderId].name).toBe('Client Order 2026')
+    expect(merged.orders[merged.currentOrderId].rooms[merged.selectedRoomId].name).toBe('Master Closet')
+    expect(merged.orders[merged.currentOrderId].rooms[merged.selectedRoomId].materials).toEqual({
+      box_materials: { id: 1 },
+    })
+    // Prior cart items are untouched; new closet item is added under the new order and room
+    expect(merged.cart).toHaveLength(3)
+    expect(merged.cart.filter((i) => i.orderId === 'order-abc')).toHaveLength(2)
+    const newItem = merged.cart.find((i) => i.orderId === merged.currentOrderId)
+    expect(newItem?.roomId).toBe(merged.selectedRoomId)
+    expect(newItem?.price).toBe(500)
   })
 
   it('prices cabinets, corner bridge cabinets, and custom parts and persists to /cartSave', async () => {
@@ -271,6 +279,15 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     ]
 
     const towers: any[] = [
+      // Unplaced legacy placeholder tower (like createDefaultTower in schema.ts) should be ignored
+      {
+        id: 'tower_1_legacy',
+        label: 'Tower 1',
+        width: 61,
+        depth: 61,
+        height: 213,
+        accessories: [{ type: 'rod', position: 'high', count: 1 }],
+      },
       {
         id: 'c1',
         label: 'Corner Shelves',
@@ -322,7 +339,9 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
 
     const result = await sendClosetToCart({
       closetId: 'closet-99',
-      closetName: 'Guest Closet',
+      orderName: 'Guest Order',
+      roomName: 'Guest Closet',
+      closetName: 'Guest Order',
       towers: towers as Tower[],
       materials: sampleMaterials,
       catalogCategories,
@@ -334,10 +353,11 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     expect(saveCartSpy).toHaveBeenCalledTimes(1)
     expect(result.itemCount).toBe(3)
     expect(result.totalPrice).toBe(720.5)
-    expect(result.roomId).toBe('closet-closet-99')
+    expect(result.roomId).toMatch(/^room-/)
 
     const savedPayload = saveCartSpy.mock.calls[0]?.[0]
     expect(savedPayload?.cart).toHaveLength(3)
+    expect(savedPayload?.orders[result.orderId]?.name).toBe('Guest Order')
     expect(savedPayload?.orders[result.orderId]?.rooms[result.roomId]?.name).toBe('Guest Closet')
   })
 })

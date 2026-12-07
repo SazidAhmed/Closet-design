@@ -5,6 +5,7 @@ import {
   isCabinetTower,
 } from '../../../composables/useMaterialHelpers';
 import type { ClosetCabinetEntry, ClosetCatalogCategory } from './closetCatalogs';
+import { isUnplacedPlaceholderTower } from './sierraCartMapper';
 import { isBlindCornerCabinet, type Tower } from './types/tower';
 
 export type ClosetDetailsMaterialRow = {
@@ -169,7 +170,8 @@ export function buildClosetDetailsReport(params: {
   customParts?: any[];
   generatedAt?: string;
 }): ClosetDetailsReport {
-  const towers = Array.isArray(params.towers) ? params.towers : [];
+  const rawTowers = Array.isArray(params.towers) ? params.towers : [];
+  const towers = rawTowers.filter((t) => !isUnplacedPlaceholderTower(t));
   const catalogCategories = params.catalogCategories || [];
   const customPartsCatalog = params.customParts || [];
 

@@ -434,7 +434,9 @@ export function mergeClosetIntoCartSnapshot(
   snapshot: any,
   params: {
     closetId?: string | null;
-    closetName: string;
+    orderName?: string;
+    roomName?: string;
+    closetName?: string;
     roomMaterials: Record<string, any>;
     items: Array<Record<string, any>>;
   },
@@ -452,51 +454,35 @@ export function mergeClosetIntoCartSnapshot(
       ? JSON.parse(JSON.stringify(snapshot.orders))
       : {};
 
-  // Pick existing active order (non-'new-order') or create a new order
-  let targetOrderId: string | null =
-    snapshot?.currentOrderId &&
-    snapshot.currentOrderId !== 'new-order' &&
-    existingOrders[snapshot.currentOrderId]
-      ? String(snapshot.currentOrderId)
-      : null;
-
-  if (!targetOrderId) {
-    const firstValid = Object.keys(existingOrders).find((id) => id !== 'new-order');
-    targetOrderId = firstValid || createUuid();
+  // Always create a brand-new order in Sierra without mutating existing orders/rooms
+  let targetOrderId = createUuid();
+  while (existingOrders[targetOrderId]) {
+    targetOrderId = createUuid();
   }
 
   const nowIso = new Date().toISOString();
-  if (!existingOrders[targetOrderId]) {
-    existingOrders[targetOrderId] = {
-      id: targetOrderId,
-      name: params.closetName || 'Closet Order',
-      rooms: {},
-      series: { description: '' },
-      customPart: '',
-      createdAt: nowIso,
-    };
-  }
+  const resolvedOrderName = (params.orderName || params.closetName || 'Closet Order').trim() || 'Closet Order';
+  const resolvedRoomName = (params.roomName || params.closetName || resolvedOrderName || 'Closet').trim() || 'Closet';
+  const targetRoomId = `room-${Date.now()}`;
 
-  if (!existingOrders[targetOrderId].rooms) {
-    existingOrders[targetOrderId].rooms = {};
-  }
-
-  const targetRoomId = params.closetId
-    ? `closet-${params.closetId}`
-    : `closet-${Date.now()}`;
-
-  existingOrders[targetOrderId].rooms[targetRoomId] = {
-    id: targetRoomId,
-    name: params.closetName || 'Closet',
-    materials: params.roomMaterials,
+  existingOrders[targetOrderId] = {
+    id: targetOrderId,
+    name: resolvedOrderName,
+    rooms: {
+      [targetRoomId]: {
+        id: targetRoomId,
+        name: resolvedRoomName,
+        materials: params.roomMaterials,
+        source: 'closet-designer',
+      },
+    },
+    series: { description: '' },
+    customPart: '',
+    createdAt: nowIso,
+    updatedAt: nowIso,
     source: 'closet-designer',
+    closetId: params.closetId ?? null,
   };
-  existingOrders[targetOrderId].updatedAt = nowIso;
-
-  // Replace any prior items for this same closet room so re-sending updates cleanly
-  const filteredCart = existingCart.filter(
-    (item) => !(item?.orderId === targetOrderId && item?.roomId === targetRoomId),
-  );
 
   const baseTimestamp = Date.now();
   const stampedItems = params.items.map((item, idx) => ({
@@ -507,15 +493,32 @@ export function mergeClosetIntoCartSnapshot(
   }));
 
   return {
-    cart: [...filteredCart, ...stampedItems],
+    cart: [...existingCart, ...stampedItems],
     orders: existingOrders,
     currentOrderId: targetOrderId,
     selectedRoomId: targetRoomId,
-    selectedCatalog: snapshot?.selectedCatalog ?? null,
-    selectedSearchType: snapshot?.selectedSearchType ?? null,
+    selectedCatalog: null,
+    selectedSearchType: null,
   };
 }
 
 export function isTowerCabinet(tower: Tower): boolean {
   return isCabinetTower(tower);
+}
+
+/**
+ * Legacy/default closets initialize `towers` with 4 sample `createDefaultTower()` rows
+ * (`Tower 1..4`) that have never been placed on a wall (`wallId` missing) and carry no
+ * catalog/cabinet/part metadata. Exclude those unplaced placeholders from cart & PDF export.
+ */
+export function isUnplacedPlaceholderTower(tower: any): boolean {
+  if (!tower) return true;
+  return (
+    !tower.partType &&
+    !tower.wallId &&
+    !tower.catalogId &&
+    !tower.cabinetId &&
+    !tower.cabinetCode &&
+    !tower.categoryCode
+  );
 }

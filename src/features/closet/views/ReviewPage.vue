@@ -31,9 +31,21 @@ const { saveStatus, handleSaveDesign, isOpenModalOpen, openDesignModal, closeDes
 
 const isEditingName = ref(false);
 const editedClosetName = ref('');
+const customRoomName = ref('');
+const isEditingRoomName = ref(false);
+const editedRoomName = ref('');
 
 const orderId = computed(() => closet.currentClosetId || 'new-order');
 const displayName = computed(() => closet.currentClosetName || 'Closet Order');
+const effectiveRoomName = computed(() => customRoomName.value.trim() || displayName.value);
+
+watch(
+  () => closet.currentClosetId,
+  () => {
+    customRoomName.value = '';
+    isEditingRoomName.value = false;
+  }
+);
 
 const isFormValid = computed(() => {
   return validateFormCompleteness(closet.materials, closet.towers);
@@ -153,16 +165,37 @@ function cancelRename() {
   isEditingName.value = false;
 }
 
+function startRoomRename() {
+  editedRoomName.value = effectiveRoomName.value;
+  isEditingRoomName.value = true;
+}
+
+function saveRoomRename() {
+  const name = editedRoomName.value.trim();
+  if (!name || name.length < 2) {
+    toast.warning('Room name must be at least 2 characters long');
+    return;
+  }
+  customRoomName.value = name;
+  isEditingRoomName.value = false;
+}
+
+function cancelRoomRename() {
+  isEditingRoomName.value = false;
+}
+
 function onMaterialUpdate(key: string, value: any) {
   closet.updateMaterial(key, value);
 }
 
 const isGeneratingDetailsPdf = ref(false);
 const isSendingToCart = ref(false);
+const actionError = ref('');
 
 async function handleDownloadClosetDetailsPdf() {
   if (!isFormValid.value || isGeneratingDetailsPdf.value) return;
 
+  actionError.value = '';
   isGeneratingDetailsPdf.value = true;
   try {
     if (!closet.catalogCategories || closet.catalogCategories.length === 0) {
@@ -186,8 +219,10 @@ async function handleDownloadClosetDetailsPdf() {
       description: filename,
     });
   } catch (err: any) {
+    const message = err?.message || 'Please try again';
+    actionError.value = `Failed to generate Closet Details PDF: ${message}`;
     toast.error('Failed to generate Closet Details PDF', {
-      description: err?.message || 'Please try again',
+      description: message,
     });
   } finally {
     isGeneratingDetailsPdf.value = false;
@@ -204,6 +239,7 @@ function handleGenerateDrawings() {
 async function handleSendToCart() {
   if (!isFormValid.value || isSendingToCart.value) return;
 
+  actionError.value = '';
   isSendingToCart.value = true;
   try {
     if (!closet.catalogCategories || closet.catalogCategories.length === 0) {
@@ -218,6 +254,8 @@ async function handleSendToCart() {
 
     const result = await sendClosetToCart({
       closetId: closet.currentClosetId,
+      orderName: displayName.value,
+      roomName: effectiveRoomName.value,
       closetName: displayName.value,
       towers: closet.towers,
       materials: closet.materials,
@@ -238,8 +276,10 @@ async function handleSendToCart() {
       window.location.assign(result.cartUrl);
     }, 800);
   } catch (err: any) {
+    const message = err?.message || 'Please try again';
+    actionError.value = `Failed to send closet to cart: ${message}`;
     toast.error('Failed to send closet to cart', {
-      description: err?.message || 'Please try again',
+      description: message,
     });
   } finally {
     isSendingToCart.value = false;
@@ -321,8 +361,40 @@ async function handleSendToCart() {
 
         <!-- Room Tab (Active Room / Closet indicator) -->
         <div class="room-tab-pill">
-          <div class="tab-item active">
-            <span class="truncate">{{ displayName }}</span>
+          <div v-if="!isEditingRoomName" class="tab-item active relative flex items-center justify-center">
+            <button
+              type="button"
+              @click="startRoomRename"
+              class="absolute left-2 p-1 rounded hover:bg-sky-500/20 text-slate-400 hover:text-sky-300 transition-colors"
+              title="Rename room"
+            >
+              <Pencil class="h-3.5 w-3.5" />
+            </button>
+            <span class="truncate px-8">{{ effectiveRoomName }}</span>
+          </div>
+          <div v-else class="tab-item active flex items-center gap-2">
+            <input
+              v-model="editedRoomName"
+              type="text"
+              class="flex-1 text-sm font-medium bg-slate-900 border-b border-sky-400 text-white px-2 py-0.5 focus:outline-none rounded-t"
+              @keyup.enter="saveRoomRename"
+              @keyup.esc="cancelRoomRename"
+              autofocus
+            />
+            <button
+              type="button"
+              @click="saveRoomRename"
+              class="px-2.5 py-1 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold rounded text-xs transition-colors"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              @click="cancelRoomRename"
+              class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs transition-colors"
+            >
+              Cancel
+            </button>
           </div>
         </div>
 
@@ -392,6 +464,12 @@ async function handleSendToCart() {
               <span>{{ isSendingToCart ? 'Sending...' : 'Send to Cart' }}</span>
             </button>
           </div>
+          <p
+            v-if="actionError"
+            class="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200"
+          >
+            {{ actionError }}
+          </p>
         </div>
       </div>
     </div>

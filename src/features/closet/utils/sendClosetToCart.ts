@@ -15,6 +15,7 @@ import {
   extractCustomPartPriceFromResponse,
   findCatalogAndCabinetForTower,
   isTowerCabinet,
+  isUnplacedPlaceholderTower,
   mergeClosetIntoCartSnapshot,
 } from '../domain/sierraCartMapper';
 import type { Tower } from '../domain/types/tower';
@@ -60,15 +61,18 @@ export function resolveSierraCartUrl(): string {
  */
 export async function sendClosetToCart(params: {
   closetId?: string | null;
-  closetName: string;
+  orderName?: string;
+  roomName?: string;
+  closetName?: string;
   towers: Tower[];
   materials: any;
   catalogCategories: ClosetCatalogCategory[];
   customParts: any[];
 }): Promise<SendClosetToCartResult> {
-  const towers = Array.isArray(params.towers) ? params.towers : [];
+  const rawTowers = Array.isArray(params.towers) ? params.towers : [];
+  const towers = rawTowers.filter((t) => !isUnplacedPlaceholderTower(t));
   if (towers.length === 0) {
-    throw new Error('Your closet has no cabinets or custom parts to send to cart.');
+    throw new Error('Your closet has no placed cabinets or custom parts to send to cart.');
   }
 
   const draftOrderId = 'pending-order';
@@ -275,6 +279,8 @@ export async function sendClosetToCart(params: {
   const currentSnapshot = await ClosetService.getCartSnapshot();
   const mergedSnapshot = mergeClosetIntoCartSnapshot(currentSnapshot, {
     closetId: params.closetId,
+    orderName: params.orderName || params.closetName,
+    roomName: params.roomName || params.closetName,
     closetName: params.closetName,
     roomMaterials,
     items: cartItems,
