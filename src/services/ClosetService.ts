@@ -109,5 +109,37 @@ export default {
       console.error(`Get Room Components API Error:`, error.response?.data || error.message);
       throw error;
     }
+  },
+
+  /**
+   * Fetch part materials and colors for custom parts (defaults to Panel part_id = 1).
+   */
+  async getCustomPartMaterials(partId = 1): Promise<any[]> {
+    try {
+      const response = await http.get(`/materialsByPartId/${partId}`);
+      const list = response.data?.materialsByPartId || [];
+      return list.map((item: any) => ({
+        id: item.material_id ?? item.id,
+        material_part_id: item.id,
+        material_id: item.material_id,
+        title: item.material_name || item.material_details?.title || '',
+        material_name: item.material_name || item.material_details?.title || '',
+        image: item.material_details?.image || null,
+        vertical_grain: Number(item.vertical_grain ?? 0),
+        horizontal_grain: Number(item.horizontal_grain ?? 0),
+        material_colors: Array.isArray(item.material_colors)
+          ? item.material_colors.map((c: any) => ({
+              id: c.id,
+              title: c.color,
+              color: c.color,
+              image: c.image || null,
+              has_grain: Number(c.has_grain ?? 0),
+            }))
+          : [],
+      }));
+    } catch (error: any) {
+      console.error(`Get Custom Part Materials API Error:`, error.response?.data || error.message);
+      throw error;
+    }
   }
 };

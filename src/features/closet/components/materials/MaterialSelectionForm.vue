@@ -1,33 +1,81 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { toast } from 'vue-sonner';
 import HierarchicalMaterialSelector from './HierarchicalMaterialSelector.vue';
 import SelectComponent from './SelectComponent.vue';
 import GlassMirrorTypeSelector from './GlassMirrorTypeSelector.vue';
 import MultiLevelSelectComponent from './MultiLevelSelectComponent.vue';
+import ReadOnlyGrainField from './ReadOnlyGrainField.vue';
 
 import {
   allowsBothGlassAndMirror,
   areDrawerPrerequisitesMet,
+  getCustomPartMaterialColors,
   getDrawerValidationMessage,
   getFilteredBoxMaterialColors,
+  getFilteredCustomPartMaterials,
+  getFilteredDoorFinishMaterials,
+  getFilteredDoorMaterialColors,
+  getFilteredDoorTypes,
   getFilteredDrawerTypes,
-  getFilteredGrainOptions,
-  getGrainValidationMessage,
+  getFilteredGlassDoorMaterials,
   hasBoxMaterialColors,
+  hasCabinetsWithDoors,
+  hasDrawerCabinets,
+  hasGlassDoorCabinets,
   isDrawerTypeValid,
-  isGlassDoorType,
-  isValidGrainSelection,
+  resolveAutoCustomPartGrain,
+  resolveAutoDoorGrain,
 } from '@/composables/useMaterialHelpers';
 import { UI_CONSTANTS, VALIDATION_MESSAGES } from '../../domain/materials/materialConstants';
 
-const props = defineProps<{
-  materials: any;
-  roomComponents: any;
-}>();
+const props = withDefaults(
+  defineProps<{
+    materials: any;
+    roomComponents: any;
+    towers?: any[];
+    customPartMaterials?: any[];
+  }>(),
+  {
+    towers: () => [],
+    customPartMaterials: () => [],
+  }
+);
 
 const emit = defineEmits<{
   (e: 'update:material', key: string, value: any): void;
 }>();
+
+const showDoorSection = computed(() => hasCabinetsWithDoors(props.towers));
+const showGlassDoorSection = computed(() => hasGlassDoorCabinets(props.towers));
+const showDrawerSection = computed(() => hasDrawerCabinets(props.towers));
+
+const filteredDoorTypes = computed(() => getFilteredDoorTypes(props.roomComponents?.door_types || []));
+const filteredDoorMaterials = computed(() =>
+  getFilteredDoorFinishMaterials(props.materials?.door_types, props.roomComponents?.door_finish_materials || [])
+);
+const filteredDoorColors = computed(() =>
+  getFilteredDoorMaterialColors(props.materials?.door_finish_materials, props.roomComponents)
+);
+const filteredGlassDoorMaterials = computed(() =>
+  getFilteredGlassDoorMaterials(props.roomComponents?.door_finish_materials || [])
+);
+const filteredGlassDoorColors = computed(() =>
+  getFilteredDoorMaterialColors(props.materials?.glass_door_materials, props.roomComponents)
+);
+const filteredCustomPartMaterials = computed(() =>
+  getFilteredCustomPartMaterials(props.customPartMaterials || [])
+);
+const filteredCustomPartColors = computed(() =>
+  getCustomPartMaterialColors(props.materials?.custom_part_material, props.customPartMaterials || [])
+);
+
+const autoDoorGrain = computed(() =>
+  resolveAutoDoorGrain(props.materials?.door_finish_material_colors, props.roomComponents?.grains || [])
+);
+const autoCustomPartGrain = computed(() =>
+  resolveAutoCustomPartGrain(props.materials?.custom_part_material_color, props.materials?.custom_part_material)
+);
 
 function update(key: string, value: any) {
   emit('update:material', key, value);
@@ -40,8 +88,9 @@ function handleBoxMaterialUpdate(boxMaterial: any) {
   update('box_materials', boxMaterial);
   update('box_material_colors', null);
 
-  // Validate drawer type compatibility
+  // Validate drawer type compatibility only when drawer section is visible
   if (
+    showDrawerSection.value &&
     currentDrawerType &&
     !isDrawerTypeValid(
       currentDrawerType,
@@ -58,6 +107,18 @@ function handleBoxMaterialUpdate(boxMaterial: any) {
   }
 }
 
+function handleDoorTypeUpdate(val: any) {
+  const currentDoorType = props.materials?.door_types;
+  update('door_types', val);
+  update('_autoDoorDefaults', false);
+
+  if (currentDoorType?.id !== val?.id) {
+    update('door_finish_materials', null);
+    update('door_finish_material_colors', null);
+    update('grains', null);
+  }
+}
+
 function handleDoorFinishMaterialUpdate(doorFinishMaterial: any) {
   const currentDoorFinishMaterial = props.materials?.door_finish_materials;
   const boxMaterial = props.materials?.box_materials;
@@ -65,47 +126,41 @@ function handleDoorFinishMaterialUpdate(doorFinishMaterial: any) {
 
   update('door_finish_materials', doorFinishMaterial);
   update('door_finish_material_colors', null);
+  update('grains', null);
 
-  if (currentDoorFinishMaterial?.id !== doorFinishMaterial?.id) {
-    update('glass_or_mirror', null);
-    update('glass_mirror_type', null);
-
-    if (
-      currentDrawerType &&
-      !isDrawerTypeValid(
-        currentDrawerType,
-        boxMaterial,
-        doorFinishMaterial,
-        props.roomComponents?.drawer_types
-      )
-    ) {
-      update('drawer_types', null);
-      update('drawer_materials', null);
-      toast.info('Drawer selection reset', {
-        description: VALIDATION_MESSAGES.INFO_MESSAGES.DRAWER_RESET_DOOR,
-      });
-    }
+  if (
+    showDrawerSection.value &&
+    currentDoorFinishMaterial?.id !== doorFinishMaterial?.id &&
+    currentDrawerType &&
+    !isDrawerTypeValid(
+      currentDrawerType,
+      boxMaterial,
+      doorFinishMaterial,
+      props.roomComponents?.drawer_types
+    )
+  ) {
+    update('drawer_types', null);
+    update('drawer_materials', null);
+    toast.info('Drawer selection reset', {
+      description: VALIDATION_MESSAGES.INFO_MESSAGES.DRAWER_RESET_DOOR,
+    });
   }
 }
 
 function handleDoorFinishMaterialColorUpdate(color: any) {
-  const currentGrain = props.materials?.grains;
-
   update('door_finish_material_colors', color);
+  const grain = resolveAutoDoorGrain(color, props.roomComponents?.grains || []);
+  update('grains', grain);
+}
 
-  if (currentGrain && color) {
-    const isValid = isValidGrainSelection(
-      currentGrain,
-      color,
-      props.roomComponents?.grains || []
-    );
+function handleGlassDoorMaterialUpdate(glassDoorMaterial: any) {
+  const current = props.materials?.glass_door_materials;
+  update('glass_door_materials', glassDoorMaterial);
 
-    if (!isValid) {
-      update('grains', null);
-      toast.info('Grain selection reset', {
-        description: VALIDATION_MESSAGES.GRAIN_SELECTION.GRAIN_RESET,
-      });
-    }
+  if (current?.id !== glassDoorMaterial?.id) {
+    update('glass_or_mirror', null);
+    update('glass_mirror_type', null);
+    update('glass_door_material_colors', null);
   }
 }
 
@@ -113,12 +168,29 @@ function handleDrawerMaterialUpdate(values: any[]) {
   const [drawerType, drawerMaterial] = values || [];
   update('drawer_types', drawerType || null);
   update('drawer_materials', drawerMaterial || null);
+  update('_autoDrawerDefaults', false);
+}
+
+function handleCustomPartMaterialUpdate(material: any) {
+  const current = props.materials?.custom_part_material;
+  update('custom_part_material', material);
+
+  if (current?.id !== material?.id) {
+    update('custom_part_material_color', null);
+    update('custom_part_grain', null);
+  }
+}
+
+function handleCustomPartMaterialColorUpdate(color: any) {
+  update('custom_part_material_color', color);
+  const grain = resolveAutoCustomPartGrain(color, props.materials?.custom_part_material);
+  update('custom_part_grain', grain);
 }
 </script>
 
 <template>
   <div class="space-y-4 pt-2">
-    <!-- Box Material -->
+    <!-- 1. Box Material & Color -->
     <HierarchicalMaterialSelector
       :model-value="materials?.box_materials"
       @update:model-value="handleBoxMaterialUpdate"
@@ -126,7 +198,6 @@ function handleDrawerMaterialUpdate(values: any[]) {
       label="Box Material"
     />
 
-    <!-- Box Material Color (dependent: only show if box material has colors) -->
     <SelectComponent
       v-if="hasBoxMaterialColors(materials?.box_materials)"
       :model-value="materials?.box_material_colors"
@@ -135,91 +206,82 @@ function handleDrawerMaterialUpdate(values: any[]) {
       label="Box Material Color"
     />
 
-    <!-- Door Type -->
-    <SelectComponent
-      :model-value="materials?.door_types"
-      @update:model-value="(val) => {
-        const currentDoorType = materials?.door_types;
-        update('door_types', val);
-
-        if (currentDoorType?.id !== val?.id) {
-          update('door_finish_materials', null);
-          update('door_finish_material_colors', null);
-          update('glass_or_mirror', null);
-          update('glass_mirror_type', null);
-        }
-      }"
-      :options="roomComponents?.door_types || []"
-      label="Door Type"
-    />
-
-    <!-- Door Material (dependent: only show if door type is selected) -->
-    <SelectComponent
-      v-if="materials?.door_types"
-      :model-value="materials?.door_finish_materials"
-      @update:model-value="handleDoorFinishMaterialUpdate"
-      :options="(roomComponents?.door_finish_materials || []).filter(
-        (m: any) => m.door_type_id === materials?.door_types?.id
-      )"
-      label="Door Material"
-      :is-child="true"
-      :parent-selected="!!materials?.door_types"
-    />
-
-    <!-- Glass / Mirror & Type (dependent: only show if glass door type is selected) -->
-    <GlassMirrorTypeSelector
-      v-if="isGlassDoorType(materials?.door_types)"
-      :model-glass="materials?.glass_or_mirror"
-      :model-type="materials?.glass_mirror_type"
-      :allow-both="allowsBothGlassAndMirror(materials?.door_finish_materials)"
-      :room-components="roomComponents"
-      :door-finish-material="materials?.door_finish_materials"
-      @update:glass="(val) => update('glass_or_mirror', val)"
-      @update:type="(val) => update('glass_mirror_type', val)"
-      @check-parent="
-        () => {
-          if (!materials?.door_finish_materials) {
-            toast.warning('Please select Door Material first', { position: UI_CONSTANTS.TOAST_POSITION });
-          }
-        }
-      "
-    />
-
-    <!-- Door Color (dependent: only show if door material is selected) -->
-    <SelectComponent
-      v-if="materials?.door_finish_materials"
-      :model-value="materials?.door_finish_material_colors"
-      @update:model-value="handleDoorFinishMaterialColorUpdate"
-      :options="(roomComponents?.door_finish_material_colors || roomComponents?.door_material_colors || []).filter(
-        (c: any) => c.door_finish_material_id === materials?.door_finish_materials?.id || c.door_material_id === materials?.door_finish_materials?.id
-      )"
-      label="Door Color"
-      :is-child="true"
-      :parent-selected="!!materials?.door_finish_materials"
-    />
-
-    <!-- Door Grain (dependent: only show if door color is selected) -->
-    <div v-if="materials?.door_finish_material_colors" class="space-y-2">
-      <div
-        v-if="getGrainValidationMessage(materials?.door_finish_material_colors)"
-        class="text-xs text-sky-300 bg-sky-950/40 border border-sky-800/60 p-2.5 rounded-md"
-      >
-        {{ getGrainValidationMessage(materials.door_finish_material_colors) }}
-      </div>
+    <!-- 2-5. Regular Door Section (only visible when cabinets with doors are present) -->
+    <template v-if="showDoorSection">
+      <SelectComponent
+        :model-value="materials?.door_types"
+        @update:model-value="handleDoorTypeUpdate"
+        :options="filteredDoorTypes"
+        label="Door Type"
+      />
 
       <SelectComponent
-        :model-value="materials?.grains"
-        @update:model-value="(val) => update('grains', val)"
-        :options="getFilteredGrainOptions(materials?.door_finish_material_colors, roomComponents?.grains || [])"
-        label="Door Grain"
+        v-if="materials?.door_types"
+        :model-value="materials?.door_finish_materials"
+        @update:model-value="handleDoorFinishMaterialUpdate"
+        :options="filteredDoorMaterials"
+        label="Door Material"
         :is-child="true"
-        :parent-selected="!!materials?.door_finish_material_colors"
+        :parent-selected="!!materials?.door_types"
       />
-    </div>
 
-    <!-- Drawer Section -->
-    <div class="space-y-2">
-      <!-- Prerequisite Warning Message -->
+      <SelectComponent
+        v-if="materials?.door_finish_materials"
+        :model-value="materials?.door_finish_material_colors"
+        @update:model-value="handleDoorFinishMaterialColorUpdate"
+        :options="filteredDoorColors"
+        label="Door Color"
+        :is-child="true"
+        :parent-selected="!!materials?.door_finish_materials"
+      />
+
+      <!-- Read-only informational Door Grain field -->
+      <ReadOnlyGrainField
+        v-if="materials?.door_finish_material_colors"
+        label="Door Grain"
+        :grain="materials?.grains || autoDoorGrain"
+      />
+    </template>
+
+    <!-- 6-8. Glass Door Section (only visible when glass door cabinets are present) -->
+    <template v-if="showGlassDoorSection">
+      <SelectComponent
+        :model-value="materials?.glass_door_materials"
+        @update:model-value="handleGlassDoorMaterialUpdate"
+        :options="filteredGlassDoorMaterials"
+        label="Glass Door Material"
+      />
+
+      <GlassMirrorTypeSelector
+        :model-glass="materials?.glass_or_mirror"
+        :model-type="materials?.glass_mirror_type"
+        :allow-both="allowsBothGlassAndMirror(materials?.glass_door_materials)"
+        :room-components="roomComponents"
+        :door-finish-material="materials?.glass_door_materials"
+        parent-label="Glass Door Material"
+        @update:glass="(val) => update('glass_or_mirror', val)"
+        @update:type="(val) => update('glass_mirror_type', val)"
+      />
+
+      <SelectComponent
+        :model-value="materials?.glass_door_material_colors"
+        @update:model-value="(val) => update('glass_door_material_colors', val)"
+        :options="filteredGlassDoorColors"
+        label="Glass Door Color"
+        :is-child="true"
+        :parent-selected="!!materials?.glass_door_materials"
+        @check-parent="
+          () => {
+            if (!materials?.glass_door_materials) {
+              toast.warning('Please select Glass Door Material first', { position: UI_CONSTANTS.TOAST_POSITION });
+            }
+          }
+        "
+      />
+    </template>
+
+    <!-- 9-10. Drawer Section (only visible when drawer cabinets are present) -->
+    <div v-if="showDrawerSection" class="space-y-2">
       <div
         v-if="!areDrawerPrerequisitesMet(materials?.box_materials, materials?.door_finish_materials)"
         class="p-3 bg-amber-950/30 border border-amber-800/50 rounded-lg text-amber-200 text-sm flex items-center gap-2"
@@ -230,7 +292,6 @@ function handleDrawerMaterialUpdate(values: any[]) {
         <span>{{ getDrawerValidationMessage(materials?.box_materials, materials?.door_finish_materials) }}</span>
       </div>
 
-      <!-- Drawer Multilevel Select -->
       <MultiLevelSelectComponent
         v-if="areDrawerPrerequisitesMet(materials?.box_materials, materials?.door_finish_materials)"
         :levels="[
@@ -249,12 +310,11 @@ function handleDrawerMaterialUpdate(values: any[]) {
         @update="handleDrawerMaterialUpdate"
       />
 
-      <!-- Placeholder when prerequisites not met -->
       <div v-else class="space-y-4">
         <div class="relative">
           <label class="block text-sm font-medium text-slate-400 mb-2">Drawer Type</label>
           <div class="w-full p-3 border border-slate-800 rounded-lg bg-slate-900/40 text-slate-500 cursor-not-allowed">
-            Select Box Material and Door Material first
+            {{ getDrawerValidationMessage(materials?.box_materials, materials?.door_finish_materials) }}
           </div>
         </div>
         <div class="relative">
@@ -265,5 +325,43 @@ function handleDrawerMaterialUpdate(values: any[]) {
         </div>
       </div>
     </div>
+
+    <!-- 11. Closet Rod -->
+    <SelectComponent
+      :model-value="materials?.closet_rod_style"
+      @update:model-value="(val) => update('closet_rod_style', val)"
+      :options="roomComponents?.closet_rod_styles || []"
+      label="Closet Rod"
+    />
+
+    <!-- 12-14. Custom Parts Material, Color & Read-Only Grain -->
+    <SelectComponent
+      :model-value="materials?.custom_part_material"
+      @update:model-value="handleCustomPartMaterialUpdate"
+      :options="filteredCustomPartMaterials"
+      label="Custom Parts Material"
+    />
+
+    <SelectComponent
+      :model-value="materials?.custom_part_material_color"
+      @update:model-value="handleCustomPartMaterialColorUpdate"
+      :options="filteredCustomPartColors"
+      label="Custom Parts Material Color"
+      :is-child="true"
+      :parent-selected="!!materials?.custom_part_material"
+      @check-parent="
+        () => {
+          if (!materials?.custom_part_material) {
+            toast.warning('Please select Custom Parts Material first', { position: UI_CONSTANTS.TOAST_POSITION });
+          }
+        }
+      "
+    />
+
+    <ReadOnlyGrainField
+      v-if="materials?.custom_part_material_color"
+      label="Custom Parts Grain"
+      :grain="materials?.custom_part_grain || autoCustomPartGrain"
+    />
   </div>
 </template>

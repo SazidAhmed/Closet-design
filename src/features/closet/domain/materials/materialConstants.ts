@@ -11,6 +11,46 @@ export const MATERIAL_IDS = {
   // Hierarchical material structure
   HIERARCHICAL_PARENT_ID: 7, // "Finished Interior" ID
   HIERARCHICAL_CHILDREN_IDS: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], // Children IDs 8-18
+
+  // Door type IDs
+  SLAB_DOOR_TYPE_ID: 1,
+  MINI_SHAKER_DOOR_TYPE_ID: 3,
+
+  // Default hidden drawer IDs
+  DEFAULT_DRAWER_TYPE_ID: 8, // Blum Undermount Melamine
+  DEFAULT_DRAWER_MATERIAL_ID: 30, // White Melamine (under Blum Undermount Melamine)
+}
+
+// Allowed Door Types for Closet Review UI
+export const ALLOWED_CLOSET_DOOR_TYPE_TITLES = ['slab', 'cava shaker', 'mini shaker']
+
+// Keywords to exclude from Door Material options when Mini Shaker is selected
+export const MINI_SHAKER_EXCLUDED_KEYWORDS = ['painted', 'walnut', 'rw oak']
+
+// Excluded materials for Custom Parts Material dropdown
+export const CUSTOM_PART_EXCLUDED_MATERIALS = [
+  'plywood',
+  'painted',
+  'walnut veneer',
+  'oak veneer',
+  'raw mdf',
+]
+export const CUSTOM_PART_EXCLUDED_MATERIAL_IDS = [3, 4, 18, 27, 119]
+
+// Custom part grain options (read-only auto-selected values)
+export const CUSTOM_PART_GRAIN_OPTIONS = {
+  NA: { id: 'na', title: 'N/A', value: 'na' },
+  VERTICAL: { id: 'vertical', title: 'Vertical', value: 'vertical' },
+}
+
+// Background defaults for hidden dropdowns (carried over to Sierra app for pricing)
+export const HIDDEN_MATERIAL_DEFAULTS = {
+  DOOR_TYPE_TITLE: 'Slab',
+  DOOR_MATERIAL_TITLE: 'Melamine',
+  DOOR_COLOR_TITLE: 'White Melamine',
+  DOOR_GRAIN_TITLE: 'N/A',
+  DRAWER_TYPE_TITLE: 'Blum Undermount Melamine',
+  DRAWER_MATERIAL_TITLE: 'White Melamine',
 }
 
 // Grain selection constants
@@ -107,6 +147,12 @@ export const DEFAULT_MATERIAL_STRUCTURE = {
   glass_mirror_type: null,
   door_finish_material_colors: null,
   grains: null,
+  glass_door_materials: null,
+  glass_door_material_colors: null,
   drawer_types: null,
   drawer_materials: null,
+  closet_rod_style: null,
+  custom_part_material: null,
+  custom_part_material_color: null,
+  custom_part_grain: null,
 }

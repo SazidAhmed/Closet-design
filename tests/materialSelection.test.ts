@@ -10,15 +10,25 @@ import {
   areDrawerPrerequisitesMet,
   getDrawerValidationMessage,
   validateFormCompleteness,
+  hasCabinetsWithDoors,
+  hasGlassDoorCabinets,
+  hasDrawerCabinets,
+  getFilteredDoorTypes,
+  getFilteredDoorFinishMaterials,
+  resolveAutoDoorGrain,
+  getFilteredGlassDoorMaterials,
+  getFilteredCustomPartMaterials,
+  resolveAutoCustomPartGrain,
+  computeHiddenMaterialDefaultsPatch,
 } from '../src/composables/useMaterialHelpers'
 import { MATERIAL_IDS, GRAIN_IDS, GRAIN_FLAGS } from '../src/features/closet/domain/materials/materialConstants'
 
 describe('Material Selection Logic', () => {
   describe('useGrainSelector', () => {
     const allGrains = [
-      { id: GRAIN_IDS.N_A, name: 'N/A' },
-      { id: GRAIN_IDS.VERTICAL, name: 'Vertical' },
-      { id: GRAIN_IDS.HORIZONTAL_UPCHARGE, name: 'Horizontal' },
+      { id: GRAIN_IDS.N_A, name: 'N/A', title: 'N/A' },
+      { id: GRAIN_IDS.VERTICAL, name: 'Vertical', title: 'Vertical' },
+      { id: GRAIN_IDS.HORIZONTAL_UPCHARGE, name: 'Horizontal', title: 'Horizontal(Upcharge)' },
     ]
 
     it('returns only N/A when color does not have grain', () => {
@@ -116,11 +126,9 @@ describe('Material Selection Logic', () => {
         { id: 1, name: 'Standard Drawer' },
         { id: MATERIAL_IDS.FINISHED_INTERIOR_SPECIAL_DRAWER_ID, name: 'Matches Selected Box Material Color' },
       ]
-      // Normal box material (ID 1)
       const filteredNormal = getFilteredDrawerTypes({ id: 1 }, null, drawerTypes)
       expect(filteredNormal.map((d: any) => d.id)).not.toContain(MATERIAL_IDS.FINISHED_INTERIOR_SPECIAL_DRAWER_ID)
 
-      // Finished Interior box material (ID 8)
       const filteredFinished = getFilteredDrawerTypes({ id: 8 }, null, drawerTypes)
       expect(filteredFinished.map((d: any) => d.id)).toContain(MATERIAL_IDS.FINISHED_INTERIOR_SPECIAL_DRAWER_ID)
     })
@@ -137,7 +145,130 @@ describe('Material Selection Logic', () => {
       expect(getDrawerValidationMessage({ id: 1 }, { id: 10 })).toBe('')
     })
 
-    it('validates form completeness', () => {
+    it('detects door, glass door, and drawer cabinets from towers', () => {
+      const openOnly = [{ id: 't1', doorMode: 'without_doors', categoryCode: 'CAS', accessories: [] }]
+      expect(hasCabinetsWithDoors(openOnly)).toBe(false)
+      expect(hasGlassDoorCabinets(openOnly)).toBe(false)
+      expect(hasDrawerCabinets(openOnly)).toBe(false)
+
+      const withRegularAndDrawer = [
+        { id: 't1', doorMode: 'with_doors', isGlassDoor: false, categoryCode: 'CAS', accessories: [] },
+        { id: 't2', doorMode: 'without_doors', categoryCode: 'CRD', accessories: [{ type: 'drawer', count: 5 }] },
+        { id: 'p1', partType: 'panel', doorMode: 'with_doors' }, // custom part ignored
+      ]
+      expect(hasCabinetsWithDoors(withRegularAndDrawer)).toBe(true)
+      expect(hasGlassDoorCabinets(withRegularAndDrawer)).toBe(false)
+      expect(hasDrawerCabinets(withRegularAndDrawer)).toBe(true)
+
+      const glassOnly = [{ id: 't3', doorMode: 'with_doors', isGlassDoor: true, categoryCode: 'CAS', accessories: [] }]
+      expect(hasCabinetsWithDoors(glassOnly)).toBe(false)
+      expect(hasGlassDoorCabinets(glassOnly)).toBe(true)
+    })
+
+    it('filters door types to Slab, Cava Shaker, and Mini Shaker only', () => {
+      const dbDoorTypes = [
+        { id: 1, title: 'Slab' },
+        { id: 2, title: 'Cava Shaker' },
+        { id: 3, title: 'Mini Shaker' },
+        { id: 4, title: 'Shaker' },
+        { id: 5, title: 'Slatted Slab' },
+        { id: 6, title: 'No Doors' },
+        { id: 7, title: 'Glass Doors' },
+      ]
+      const filtered = getFilteredDoorTypes(dbDoorTypes)
+      expect(filtered.map((d: any) => d.title)).toEqual(['Slab', 'Cava Shaker', 'Mini Shaker'])
+    })
+
+    it('excludes Painted, Walnut, and RW Oak options for Mini Shaker', () => {
+      const miniShaker = { id: 3, title: 'Mini Shaker' }
+      const materials = [
+        { id: 1, door_type_id: 1, title: 'Melamine' },
+        { id: 20, door_type_id: 3, title: 'Charisma Painted' },
+        { id: 21, door_type_id: 3, title: 'Charisma Walnut' },
+        { id: 22, door_type_id: 3, title: 'Charisma RW Oak' },
+        { id: 23, door_type_id: 3, title: 'Ethereal Painted' },
+        { id: 32, door_type_id: 3, title: 'Luxe Mini Shaker Butt-Joint' },
+        { id: 34, door_type_id: 3, title: 'Zenit Mini Shaker Butt-Joint' },
+      ]
+      const filtered = getFilteredDoorFinishMaterials(miniShaker, materials)
+      expect(filtered.map((m: any) => m.title)).toEqual([
+        'Luxe Mini Shaker Butt-Joint',
+        'Zenit Mini Shaker Butt-Joint',
+      ])
+    })
+
+    it('filters glass door materials only by GLASS_DOOR_TYPE_ID', () => {
+      const materials = [
+        { id: 1, door_type_id: 1, title: 'Melamine' },
+        { id: 44, door_type_id: 7, title: 'Luxe Glass Door' },
+        { id: 57, door_type_id: 7, title: 'Aluminum Glass Door' },
+      ]
+      const filtered = getFilteredGlassDoorMaterials(materials)
+      expect(filtered.map((m: any) => m.id)).toEqual([44, 57])
+    })
+
+    it('auto-selects Door Grain as N/A or Vertical based on color has_grain', () => {
+      const grains = [
+        { id: 1, title: 'N/A' },
+        { id: 2, title: 'Vertical' },
+        { id: 4, title: 'Horizontal(Upcharge)' },
+      ]
+      expect(resolveAutoDoorGrain({ id: 10, has_grain: 0 }, grains)?.title).toBe('N/A')
+      expect(resolveAutoDoorGrain({ id: 11, has_grain: 1 }, grains)?.title).toBe('Vertical')
+    })
+
+    it('excludes Plywood, Painted, Walnut Veneer, Oak Veneer, and Raw MDF from Custom Parts Materials', () => {
+      const partMaterials = [
+        { id: 1, material_id: 1, title: 'Shinoki' },
+        { id: 3, material_id: 3, title: 'Oak Veneer' },
+        { id: 4, material_id: 4, title: 'Walnut Veneer' },
+        { id: 18, material_id: 18, title: 'Painted' },
+        { id: 20, material_id: 20, title: 'Luxe' },
+        { id: 27, material_id: 27, title: 'Plywood' },
+        { id: 31, material_id: 31, title: 'White Melamine' },
+        { id: 119, material_id: 119, title: 'Raw MDF' },
+      ]
+      const filtered = getFilteredCustomPartMaterials(partMaterials)
+      expect(filtered.map((m: any) => m.title)).toEqual(['Shinoki', 'Luxe', 'White Melamine'])
+    })
+
+    it('auto-selects Custom Parts Grain as N/A or Vertical', () => {
+      expect(resolveAutoCustomPartGrain({ has_grain: 0 }, { vertical_grain: 1 })?.title).toBe('N/A')
+      expect(resolveAutoCustomPartGrain({ has_grain: 1 }, { vertical_grain: 1 })?.title).toBe('Vertical')
+      expect(resolveAutoCustomPartGrain({ has_grain: 1 }, { vertical_grain: 0 })?.title).toBe('N/A')
+    })
+
+    it('populates background defaults for hidden Door and Drawer dropdowns without defaulting Glass Door fields', () => {
+      const roomComponents = {
+        door_types: [{ id: 1, title: 'Slab' }, { id: 2, title: 'Cava Shaker' }],
+        door_finish_materials: [{ id: 1, door_type_id: 1, title: 'Melamine' }],
+        door_finish_material_colors: [{ id: 1177, door_finish_material_id: 1, color: 'White Melamine', has_grain: 0 }],
+        grains: [{ id: 1, title: 'N/A' }, { id: 2, title: 'Vertical' }],
+        drawer_types: [{ id: 8, title: 'Blum Undermount Melamine' }],
+        drawer_materials: [{ id: 30, drawer_type_id: 8, title: 'White Melamine' }],
+      }
+      const openClosetTowers = [{ id: 't1', doorMode: 'without_doors', categoryCode: 'CAS', accessories: [] }]
+
+      const patch = computeHiddenMaterialDefaultsPatch({}, openClosetTowers, roomComponents)
+      expect(patch.door_types?.title).toBe('Slab')
+      expect(patch.door_finish_materials?.title).toBe('Melamine')
+      expect(patch.door_finish_material_colors?.color).toBe('White Melamine')
+      expect(patch.grains?.title).toBe('N/A')
+      expect(patch.drawer_types?.title).toBe('Blum Undermount Melamine')
+      expect(patch.drawer_materials?.title).toBe('White Melamine')
+      expect(patch.glass_door_materials).toBeUndefined()
+      expect(patch.glass_or_mirror).toBeUndefined()
+      expect(patch.glass_door_material_colors).toBeUndefined()
+
+      // When user later adds a door cabinet, auto-applied door defaults clear for explicit selection
+      const withDoorTowers = [{ id: 't1', doorMode: 'with_doors', isGlassDoor: false, categoryCode: 'CAS', accessories: [] }]
+      const clearPatch = computeHiddenMaterialDefaultsPatch({ ...patch }, withDoorTowers, roomComponents)
+      expect(clearPatch.door_types).toBeNull()
+      expect(clearPatch.door_finish_materials).toBeNull()
+      expect(clearPatch._autoDoorDefaults).toBe(false)
+    })
+
+    it('validates form completeness including closet rod, custom parts, and conditional glass doors', () => {
       expect(validateFormCompleteness(null)).toBe(false)
 
       const incomplete = {
@@ -149,15 +280,33 @@ describe('Material Selection Logic', () => {
 
       const validComplete = {
         box_materials: { id: 1 },
-        box_material_colors: null, // Not required for ID 1
+        box_material_colors: null,
         door_types: { id: 1 },
         door_finish_materials: { id: 10 },
         door_finish_material_colors: { id: 100 },
         grains: { id: 1 },
         drawer_types: { id: 2 },
         drawer_materials: { id: 1 },
+        closet_rod_style: { id: 2, title: 'Matte Chrome' },
+        custom_part_material: { id: 20, title: 'Luxe' },
+        custom_part_material_color: { id: 500, title: 'Negro' },
       }
-      expect(validateFormCompleteness(validComplete)).toBe(true)
+      expect(validateFormCompleteness(validComplete, [])).toBe(true)
+
+      const glassTowers = [{ id: 'g1', doorMode: 'with_doors', isGlassDoor: true, categoryCode: 'CAS', accessories: [] }]
+      expect(validateFormCompleteness(validComplete, glassTowers)).toBe(false)
+      expect(
+        validateFormCompleteness(
+          {
+            ...validComplete,
+            glass_door_materials: { id: 57 },
+            glass_or_mirror: { id: 'glass', key: 'glass' },
+            glass_mirror_type: { id: 'clear', key: 'clear' },
+            glass_door_material_colors: { id: 874 },
+          },
+          glassTowers,
+        ),
+      ).toBe(true)
     })
   })
 })

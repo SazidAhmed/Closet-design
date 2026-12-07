@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import TopToolbar from '../../../components/TopToolbar.vue';
 import OpenDesignModal from '../../../components/OpenDesignModal.vue';
 import FooterBar from '../../../components/FooterBar.vue';
@@ -8,7 +8,16 @@ import { useClosetStore } from '../../../stores/useClosetStore';
 import { useAppStore } from '../../../stores/useAppStore';
 import { useHistoryStore } from '../../../stores/useHistoryStore';
 import { useSaveCloset } from '../../../composables/useSaveCloset';
-import { validateFormCompleteness } from '../../../composables/useMaterialHelpers';
+import {
+  computeHiddenMaterialDefaultsPatch,
+  getFilteredCustomPartMaterials,
+  getFilteredDoorFinishMaterials,
+  getFilteredDoorTypes,
+  hasCabinetsWithDoors,
+  resolveAutoCustomPartGrain,
+  resolveAutoDoorGrain,
+  validateFormCompleteness,
+} from '../../../composables/useMaterialHelpers';
 import { Pencil, Settings } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 
@@ -24,12 +33,96 @@ const orderId = computed(() => closet.currentClosetId || 'new-order');
 const displayName = computed(() => closet.currentClosetName || 'Closet Order');
 
 const isFormValid = computed(() => {
-  return validateFormCompleteness(closet.materials);
+  return validateFormCompleteness(closet.materials, closet.towers);
 });
+
+function syncMaterialDefaultsAndConstraints() {
+  if (!closet.roomComponents) return;
+
+  const patch: Record<string, any> = computeHiddenMaterialDefaultsPatch(
+    closet.materials,
+    closet.towers,
+    closet.roomComponents
+  );
+
+  // Enforce allowed Door Type / Door Material restrictions if visible
+  if (hasCabinetsWithDoors(closet.towers) && !patch._autoDoorDefaults) {
+    const currentDoorType = patch.door_types !== undefined ? patch.door_types : closet.materials?.door_types;
+    if (currentDoorType) {
+      const allowedTypes = getFilteredDoorTypes(closet.roomComponents?.door_types || []);
+      if (!allowedTypes.some((dt: any) => dt.id === currentDoorType.id)) {
+        patch.door_types = null;
+        patch.door_finish_materials = null;
+        patch.door_finish_material_colors = null;
+        patch.grains = null;
+      } else {
+        const currentDoorMat =
+          patch.door_finish_materials !== undefined
+            ? patch.door_finish_materials
+            : closet.materials?.door_finish_materials;
+        if (currentDoorMat) {
+          const allowedMats = getFilteredDoorFinishMaterials(
+            currentDoorType,
+            closet.roomComponents?.door_finish_materials || []
+          );
+          if (!allowedMats.some((m: any) => m.id === currentDoorMat.id)) {
+            patch.door_finish_materials = null;
+            patch.door_finish_material_colors = null;
+            patch.grains = null;
+          }
+        }
+      }
+    }
+
+    // Ensure Door Grain stays auto-synced when Door Color is present
+    const effectiveDoorColor =
+      patch.door_finish_material_colors !== undefined
+        ? patch.door_finish_material_colors
+        : closet.materials?.door_finish_material_colors;
+    if (effectiveDoorColor) {
+      const expectedGrain = resolveAutoDoorGrain(effectiveDoorColor, closet.roomComponents?.grains || []);
+      if (expectedGrain && closet.materials?.grains?.id !== expectedGrain.id) {
+        patch.grains = expectedGrain;
+      }
+    }
+  }
+
+  // Enforce allowed Custom Parts Material & auto-sync Custom Parts Grain
+  if (closet.customPartMaterials?.length > 0 && closet.materials?.custom_part_material) {
+    const allowedPartMats = getFilteredCustomPartMaterials(closet.customPartMaterials);
+    const currentPartMat = closet.materials.custom_part_material;
+    if (!allowedPartMats.some((m: any) => m.id === currentPartMat.id)) {
+      patch.custom_part_material = null;
+      patch.custom_part_material_color = null;
+      patch.custom_part_grain = null;
+    } else if (closet.materials?.custom_part_material_color) {
+      const expectedPartGrain = resolveAutoCustomPartGrain(
+        closet.materials.custom_part_material_color,
+        currentPartMat
+      );
+      if (expectedPartGrain && closet.materials?.custom_part_grain?.id !== expectedPartGrain.id) {
+        patch.custom_part_grain = expectedPartGrain;
+      }
+    }
+  }
+
+  if (Object.keys(patch).length > 0) {
+    closet.setMaterials(patch);
+  }
+}
+
+watch(
+  [() => closet.roomComponents, () => closet.customPartMaterials, () => closet.towers],
+  () => {
+    syncMaterialDefaultsAndConstraints();
+  },
+  { immediate: true, deep: true }
+);
 
 onMounted(async () => {
   appStore.setStep('review');
-  await closet.loadRoomComponents();
+  await Promise.all([closet.loadRoomComponents(), closet.loadCustomPartMaterials()]);
+  syncMaterialDefaultsAndConstraints();
 });
 
 function startRename() {
@@ -159,13 +252,15 @@ async function handleProceedToOrder() {
 
         <!-- Material Selection Form -->
         <div class="materials-form-wrapper">
-          <div v-if="closet.roomComponentsLoading" class="py-12 text-center text-slate-400">
+          <div v-if="closet.roomComponentsLoading || closet.customPartMaterialsLoading" class="py-12 text-center text-slate-400">
             Loading materials catalog...
           </div>
           <MaterialSelectionForm
             v-else
             :materials="closet.materials"
             :room-components="closet.roomComponents"
+            :towers="closet.towers"
+            :custom-part-materials="closet.customPartMaterials"
             @update:material="onMaterialUpdate"
           />
         </div>

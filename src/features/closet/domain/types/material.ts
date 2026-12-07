@@ -46,8 +46,14 @@ export type RoomMaterials = {
   glass_mirror_type: any | null
   door_finish_material_colors: any | null
   grains: any | null
+  glass_door_materials: any | null
+  glass_door_material_colors: any | null
   drawer_types: any | null
   drawer_materials: any | null
+  closet_rod_style: any | null
+  custom_part_material: any | null
+  custom_part_material_color: any | null
+  custom_part_grain: any | null
   // Backward compatibility keys
   finishId?: string
   backingId?: string
@@ -93,8 +99,14 @@ export function createDefaultRoomMaterials(): RoomMaterials {
     glass_mirror_type: null,
     door_finish_material_colors: null,
     grains: null,
+    glass_door_materials: null,
+    glass_door_material_colors: null,
     drawer_types: null,
     drawer_materials: null,
+    closet_rod_style: null,
+    custom_part_material: null,
+    custom_part_material_color: null,
+    custom_part_grain: null,
   }
 }
 

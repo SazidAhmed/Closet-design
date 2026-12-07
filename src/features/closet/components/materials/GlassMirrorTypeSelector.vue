@@ -21,6 +21,7 @@ const props = withDefaults(
     modelGlass?: any;
     modelType?: any;
     label?: string;
+    parentLabel?: string;
     doorFinishMaterial?: any;
     allowBoth?: boolean;
     roomComponents?: any;
@@ -29,6 +30,7 @@ const props = withDefaults(
     modelGlass: null,
     modelType: null,
     label: 'Glass or Mirror',
+    parentLabel: 'Door Material',
     doorFinishMaterial: null,
     allowBoth: false,
     roomComponents: null,
@@ -43,13 +45,13 @@ const emit = defineEmits<{
 
 const open = ref(false);
 
-const { getParentOptions, getChildrenMap, validateChildSelection } = useGlassMirrorSelector(props.roomComponents);
+const glassMirrorSelector = computed(() => useGlassMirrorSelector(props.roomComponents));
 
-const parents = computed(() => getParentOptions(props.allowBoth));
-const childrenMap = computed(() => getChildrenMap());
+const parents = computed(() => glassMirrorSelector.value.getParentOptions(props.allowBoth));
+const childrenMap = computed(() => glassMirrorSelector.value.getChildrenMap());
 
 function selectChild(child: any) {
-  const validation = validateChildSelection(child, props.allowBoth);
+  const validation = glassMirrorSelector.value.validateChildSelection(child, props.allowBoth);
 
   if (!validation.valid) {
     toast.warning(validation.error || 'Invalid selection', { position: UI_CONSTANTS.TOAST_POSITION });
@@ -64,7 +66,7 @@ function selectChild(child: any) {
 function handleTriggerClick() {
   if (!props.doorFinishMaterial) {
     emit('checkParent');
-    toast.warning('Please select Door Material first', { position: UI_CONSTANTS.TOAST_POSITION });
+    toast.warning(`Please select ${props.parentLabel} first`, { position: UI_CONSTANTS.TOAST_POSITION });
     return;
   }
 }
@@ -78,7 +80,10 @@ function handleTriggerClick() {
         <div
           role="combobox"
           :aria-expanded="open"
-          class="w-full min-h-[60px] flex items-start justify-between border border-slate-800 bg-slate-900/60 hover:bg-slate-800/80 rounded-lg px-3 py-2 cursor-pointer text-slate-100"
+          :class="[
+            'w-full min-h-[60px] flex items-start justify-between border border-slate-800 bg-slate-900/60 hover:bg-slate-800/80 rounded-lg px-3 py-2 text-slate-100',
+            doorFinishMaterial ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed',
+          ]"
         >
           <div class="flex items-center gap-3 px-2 text-left">
             <div class="flex flex-col h-12 justify-center">
