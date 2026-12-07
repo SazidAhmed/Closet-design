@@ -141,5 +141,64 @@ export default {
       console.error(`Get Custom Part Materials API Error:`, error.response?.data || error.message);
       throw error;
     }
+  },
+
+  /**
+   * Price a cabinet item via Sierra backend PUT /priceOfCabinets/{catalogId}.
+   */
+  async getCabinetPrice(catalogId: number, payload: Record<string, any>): Promise<any> {
+    try {
+      const response = await http.put(`/priceOfCabinets/${catalogId}`, payload);
+      return response.data;
+    } catch (error: any) {
+      console.error(`Get Cabinet Price API Error (catalog ${catalogId}):`, error.response?.data || error.message);
+      throw error;
+    }
+  },
+
+  /**
+   * Price a custom part item via Sierra backend POST /priceOfParts.
+   */
+  async getCustomPartPrice(payload: Record<string, any>): Promise<any> {
+    try {
+      const response = await http.post(`/priceOfParts`, payload);
+      return response.data;
+    } catch (error: any) {
+      console.error(`Get Custom Part Price API Error:`, error.response?.data || error.message);
+      throw error;
+    }
+  },
+
+  /**
+   * Fetch the authenticated user's Sierra cart snapshot (GET /cartGet).
+   */
+  async getCartSnapshot(): Promise<any> {
+    try {
+      const response = await http.get(`/cartGet`);
+      return response.data?.data || {};
+    } catch (error: any) {
+      console.error(`Get Cart Snapshot API Error:`, error.response?.data || error.message);
+      throw error;
+    }
+  },
+
+  /**
+   * Save the updated Sierra cart snapshot (POST /cartSave).
+   */
+  async saveCartSnapshot(payload: {
+    cart: any[];
+    orders: Record<string, any>;
+    currentOrderId: string | null;
+    selectedRoomId: string | null;
+    selectedCatalog?: any;
+    selectedSearchType?: string | null;
+  }): Promise<any> {
+    try {
+      const response = await http.post(`/cartSave`, payload);
+      return response.data;
+    } catch (error: any) {
+      console.error(`Save Cart Snapshot API Error:`, error.response?.data || error.message);
+      throw error;
+    }
   }
 };

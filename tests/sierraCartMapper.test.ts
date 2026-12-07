@@ -1,0 +1,343 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import ClosetService from '../src/services/ClosetService'
+import {
+  buildCabinetPricingRequest,
+  buildCustomPartPricingRequest,
+  extractCabinetPriceFromResponse,
+  extractCustomPartPriceFromResponse,
+  mergeClosetIntoCartSnapshot,
+} from '../src/features/closet/domain/sierraCartMapper'
+import { sendClosetToCart } from '../src/features/closet/utils/sendClosetToCart'
+import type { ClosetCatalogCategory } from '../src/features/closet/domain/closetCatalogs'
+import type { Tower } from '../src/features/closet/domain/types/tower'
+
+describe('Sierra Cart Mapper & Send to Cart', () => {
+  const sampleMaterials = {
+    box_materials: { id: 1, title: 'Natural Plywood' },
+    box_material_colors: null,
+    door_types: { id: 1, title: 'Slab' },
+    door_finish_materials: { id: 1, title: 'Melamine' },
+    door_finish_material_colors: { id: 1177, color: 'White Melamine', has_grain: 0 },
+    grains: { id: 1, title: 'N/A' },
+    glass_door_materials: { id: 57, title: 'Aluminum Glass Door' },
+    glass_or_mirror: { id: 'glass', key: 'glass', title: 'Glass' },
+    glass_mirror_type: { id: 'clear', key: 'clear', title: 'Clear' },
+    glass_door_material_colors: { id: 874, color: '1021 Clear Anodized', has_grain: 0 },
+    drawer_types: { id: 8, title: 'Blum Undermount Melamine' },
+    drawer_materials: { id: 30, title: 'White Melamine' },
+    closet_rod_style: { id: 2, title: 'Matte Chrome', image: null },
+    custom_part_material: { id: 21, material_id: 21, title: 'Zenit' },
+    custom_part_material_color: { id: 601, color: 'Albero SM (NEW)', has_grain: 0 },
+    custom_part_grain: { id: 'na', title: 'N/A', value: 'na' },
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('builds pricing payload for open/without_doors hanging cabinet with closet rod and box option', () => {
+    const tower: Tower = {
+      id: 't1',
+      label: 'Double Hanging 1',
+      doorMode: 'without_doors',
+      categoryCode: 'CDH',
+      categoryName: 'Double Hanging',
+      catalogId: 206,
+      cabinetId: 4120,
+      cabinetCode: 'CDH248418',
+      width: 24,
+      height: 84,
+      depth: 18,
+      boxCount: 1,
+      accessories: [{ type: 'rod', position: 'high', count: 1 }],
+    }
+
+    const req = buildCabinetPricingRequest({
+      tower,
+      cabinetId: 4120,
+      materials: sampleMaterials,
+      width: 24,
+      height: 84,
+      depth: 18,
+    })
+
+    expect(req.box_material_id).toBe(1)
+    expect(req.door_type_id).toBe(1)
+    expect(req.door_material_id).toBe(1)
+    expect(req.door_material_color_id).toBe(1177)
+    expect(req.door_grain_id).toBe(1)
+    expect(req.drawer_type_id).toBe(8)
+    expect(req.drawer_material_id).toBe(30)
+    expect(req.cabinet_option).toBe('Single Box')
+    expect(req.closet_rod_style_id).toBe(2)
+    expect(req.remove_doors).toBe(false)
+    expect(req.glass_or_mirror).toBeNull()
+  })
+
+  it('builds pricing payload for glass door cabinet using GLASS_DOOR_TYPE_ID and glass material/color', () => {
+    const tower: Tower = {
+      id: 't2',
+      label: 'Shelves 1',
+      doorMode: 'with_doors',
+      categoryCode: 'CAS',
+      catalogId: 190,
+      cabinetId: 3665,
+      cabinetCode: 'CAS158423',
+      width: 15,
+      height: 84,
+      depth: 23,
+      doorCount: 1,
+      doorHinge: 'right',
+      isGlassDoor: true,
+      accessories: [],
+    }
+
+    const req = buildCabinetPricingRequest({
+      tower,
+      cabinetId: 3665,
+      materials: sampleMaterials,
+      width: 15,
+      height: 84,
+      depth: 23,
+    })
+
+    expect(req.door_type_id).toBe(7)
+    expect(req.door_material_id).toBe(57)
+    expect(req.door_material_color_id).toBe(874)
+    expect(req.door_grain_id).toBe(1)
+    expect(req.glass_or_mirror).toBe('glass')
+    expect(req.glass_mirror_type).toBe('clear')
+    expect(req.cabinet_option).toBe('Right Hinge')
+    expect(req.closet_rod_style_id).toBeNull()
+  })
+
+  it('extracts auto_pricing first and falls back to prices array', () => {
+    expect(
+      extractCabinetPriceFromResponse(
+        {
+          auto_pricing: [{ code: 'CAS158423', new_cabinet_price: '512.45' }],
+          prices: [{ code: 'CAS158423', price: 400 }],
+        },
+        'CAS158423',
+      ),
+    ).toBe(512.45)
+
+    expect(
+      extractCabinetPriceFromResponse(
+        {
+          auto_pricing: [],
+          prices: [{ code: 'CAS158423', price: '425.50' }],
+        },
+        'CAS158423',
+      ),
+    ).toBe(425.5)
+  })
+
+  it('builds custom part pricing request and extracts final_price', () => {
+    const tower: Tower = {
+      id: 'p1',
+      label: 'Panel',
+      partType: 'panel',
+      width: 0.75,
+      height: 84,
+      depth: 23,
+      accessories: [],
+    }
+
+    const req = buildCustomPartPricingRequest({
+      tower,
+      partDef: { id: 1, title: 'Panel' },
+      materials: sampleMaterials,
+    })
+
+    expect(req.parts_id).toBe('1')
+    expect(req.material_id).toBe('21')
+    expect(req.part_material_color_id).toBe('601')
+    expect(req.width).toBe('0.75')
+    expect(req.height).toBe('84')
+    expect(req.depth).toBe('23')
+
+    expect(extractCustomPartPriceFromResponse({ part_prices: { final_price: 185 } })).toBe(185)
+  })
+
+  it('merges closet room and items into existing Sierra cart without overwriting other rooms', () => {
+    const existingSnapshot = {
+      currentOrderId: 'order-abc',
+      orders: {
+        'order-abc': {
+          id: 'order-abc',
+          name: 'Main Order',
+          rooms: {
+            'room-kitchen': { id: 'room-kitchen', name: 'Kitchen', materials: {} },
+          },
+        },
+      },
+      cart: [
+        { id: 1001, orderId: 'order-abc', roomId: 'room-kitchen', type: 'cabinet', price: 300 },
+        { id: 1002, orderId: 'order-abc', roomId: 'closet-c1', type: 'cabinet', price: 999 }, // stale item for same closet
+      ],
+    }
+
+    const merged = mergeClosetIntoCartSnapshot(existingSnapshot, {
+      closetId: 'c1',
+      closetName: 'Master Closet',
+      roomMaterials: { box_materials: { id: 1 } },
+      items: [{ type: 'cabinet', price: 500, lineSubtotal: 500, quantity: 1 }],
+    })
+
+    expect(merged.currentOrderId).toBe('order-abc')
+    expect(merged.selectedRoomId).toBe('closet-c1')
+    expect(merged.orders['order-abc'].rooms['room-kitchen']).toBeDefined()
+    expect(merged.orders['order-abc'].rooms['closet-c1'].name).toBe('Master Closet')
+    // Kitchen item preserved, stale closet-c1 item replaced with new one
+    expect(merged.cart).toHaveLength(2)
+    expect(merged.cart.find((i) => i.roomId === 'room-kitchen')?.price).toBe(300)
+    expect(merged.cart.find((i) => i.roomId === 'closet-c1')?.price).toBe(500)
+  })
+
+  it('prices cabinets, corner bridge cabinets, and custom parts and persists to /cartSave', async () => {
+    const catalogCategories: ClosetCatalogCategory[] = [
+      {
+        doorMode: 'without_doors',
+        categoryCode: 'CAS',
+        categoryName: 'Shelves',
+        cornerCatalogIds: [215],
+        catalogs: [
+          {
+            catalogId: 205,
+            code: 'CAS128415-459615',
+            minW: 12,
+            maxW: 45,
+            minD: 15,
+            maxD: 16,
+            minH: 84,
+            maxH: 96,
+            cabinets: [
+              {
+                id: 4090,
+                code: 'CAS158415',
+                description: 'Shelves',
+                width: 15,
+                height: 84,
+                depth: 15,
+                minW: 13,
+                maxW: 16,
+                minH: 80,
+                maxH: 85,
+                minD: 15,
+                maxD: 16,
+                boxOptions: [1, 2],
+                numberOfShelves: 5,
+                numOfDrawers: 0,
+                numOfRollouts: 0,
+                basePrice: '300',
+              },
+            ],
+          },
+          {
+            catalogId: 215,
+            code: 'CRB058415-159615',
+            minW: 1,
+            maxW: 16,
+            minD: 15,
+            maxD: 16,
+            minH: 84,
+            maxH: 96,
+            cabinets: [
+              {
+                id: 4100,
+                code: 'CRB088415',
+                description: 'Bridge',
+                width: 8,
+                height: 84,
+                depth: 15,
+                minW: 6,
+                maxW: 10,
+                minH: 80,
+                maxH: 85,
+                minD: 15,
+                maxD: 16,
+                boxOptions: [2],
+                numberOfShelves: 5,
+                numOfDrawers: 0,
+                numOfRollouts: 0,
+                basePrice: '200',
+              },
+            ],
+          },
+        ],
+      },
+    ]
+
+    const towers: any[] = [
+      {
+        id: 'c1',
+        label: 'Corner Shelves',
+        doorMode: 'without_doors',
+        categoryCode: 'CAS',
+        categoryName: 'Shelves',
+        catalogId: 205,
+        cabinetId: 4090,
+        cabinetCode: 'CAS158415',
+        width: 30,
+        height: 84,
+        depth: 15,
+        boxCount: 2,
+        isCorner: true,
+        cornerBridgeWidth: 8,
+        cornerBridgeDepth: 15,
+        bridgeCatalogId: 215,
+        bridgeCabinetId: 4100,
+        bridgeCabinetCode: 'CRB088415',
+        accessories: [],
+      },
+      {
+        id: 'p1',
+        label: 'Panel',
+        partType: 'panel',
+        width: 0.75,
+        height: 84,
+        depth: 15,
+        accessories: [],
+      },
+    ]
+
+    const cabPriceSpy = vi
+      .spyOn(ClosetService, 'getCabinetPrice')
+      .mockResolvedValueOnce({ auto_pricing: [{ code: 'CAS158415', new_cabinet_price: '410.00' }] })
+      .mockResolvedValueOnce({ auto_pricing: [{ code: 'CRB088415', new_cabinet_price: '215.50' }] })
+
+    const partPriceSpy = vi
+      .spyOn(ClosetService, 'getCustomPartPrice')
+      .mockResolvedValueOnce({ part_prices: { final_price: 95, parts_title: 'Panel', material_title: 'Zenit', part_material_color: 'Albero SM (NEW)' } })
+
+    vi.spyOn(ClosetService, 'getCartSnapshot').mockResolvedValue({
+      cart: [],
+      orders: {},
+      currentOrderId: null,
+    })
+
+    const saveCartSpy = vi.spyOn(ClosetService, 'saveCartSnapshot').mockResolvedValue({ success: true })
+
+    const result = await sendClosetToCart({
+      closetId: 'closet-99',
+      closetName: 'Guest Closet',
+      towers: towers as Tower[],
+      materials: sampleMaterials,
+      catalogCategories,
+      customParts: [{ id: 1, title: 'Panel', has_width: 1, has_height: 1, has_depth: 1 }],
+    })
+
+    expect(cabPriceSpy).toHaveBeenCalledTimes(2)
+    expect(partPriceSpy).toHaveBeenCalledTimes(1)
+    expect(saveCartSpy).toHaveBeenCalledTimes(1)
+    expect(result.itemCount).toBe(3)
+    expect(result.totalPrice).toBe(720.5)
+    expect(result.roomId).toBe('closet-closet-99')
+
+    const savedPayload = saveCartSpy.mock.calls[0]?.[0]
+    expect(savedPayload?.cart).toHaveLength(3)
+    expect(savedPayload?.orders[result.orderId]?.rooms[result.roomId]?.name).toBe('Guest Closet')
+  })
+})

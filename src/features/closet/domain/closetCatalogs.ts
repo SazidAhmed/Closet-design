@@ -24,6 +24,7 @@ export type ClosetCatalogCategoryCode =
 export type ClosetCabinetEntry = {
   id: number;
   code: string;
+  description?: string;
   width: number;
   height: number;
   depth: number;

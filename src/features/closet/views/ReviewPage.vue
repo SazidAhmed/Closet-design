@@ -18,7 +18,10 @@ import {
   resolveAutoDoorGrain,
   validateFormCompleteness,
 } from '../../../composables/useMaterialHelpers';
-import { Pencil, Settings } from 'lucide-vue-next';
+import { buildClosetDetailsReport } from '../domain/closetDetailsReport';
+import { downloadClosetDetailsPdf } from '../utils/generateClosetDetailsPdf';
+import { sendClosetToCart } from '../utils/sendClosetToCart';
+import { FileText, Layers, Pencil, Settings, ShoppingCart } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 
 const closet = useClosetStore();
@@ -121,7 +124,12 @@ watch(
 
 onMounted(async () => {
   appStore.setStep('review');
-  await Promise.all([closet.loadRoomComponents(), closet.loadCustomPartMaterials()]);
+  await Promise.all([
+    closet.loadRoomComponents(),
+    closet.loadCustomPartMaterials(),
+    closet.loadCatalogs(),
+    closet.loadCustomParts(),
+  ]);
   syncMaterialDefaultsAndConstraints();
 });
 
@@ -149,24 +157,92 @@ function onMaterialUpdate(key: string, value: any) {
   closet.updateMaterial(key, value);
 }
 
-async function handleProceedToOrder() {
-  if (!isFormValid.value) {
-    toast.warning('Form Incomplete', {
-      description: 'Please select all required materials before submitting.',
-    });
-    return;
-  }
+const isGeneratingDetailsPdf = ref(false);
+const isSendingToCart = ref(false);
 
+async function handleDownloadClosetDetailsPdf() {
+  if (!isFormValid.value || isGeneratingDetailsPdf.value) return;
+
+  isGeneratingDetailsPdf.value = true;
   try {
-    closet.syncCurrentCloset();
-    await handleSaveDesign();
-    toast.success('Order Saved', {
-      description: 'Material selections and closet configuration saved successfully!',
+    if (!closet.catalogCategories || closet.catalogCategories.length === 0) {
+      await closet.loadCatalogs();
+    }
+    if (!closet.customParts || closet.customParts.length === 0) {
+      await closet.loadCustomParts();
+    }
+
+    const report = buildClosetDetailsReport({
+      closetName: displayName.value,
+      orderId: orderId.value,
+      towers: closet.towers,
+      materials: closet.materials,
+      catalogCategories: closet.catalogCategories,
+      customParts: closet.customParts,
+    });
+
+    const filename = downloadClosetDetailsPdf(report);
+    toast.success('Closet Details PDF downloaded', {
+      description: filename,
     });
   } catch (err: any) {
-    toast.error('Error saving order', {
+    toast.error('Failed to generate Closet Details PDF', {
       description: err?.message || 'Please try again',
     });
+  } finally {
+    isGeneratingDetailsPdf.value = false;
+  }
+}
+
+function handleGenerateDrawings() {
+  if (!isFormValid.value) return;
+  toast.info('Generate Drawings', {
+    description: '3D PDF drawing generation will be implemented next.',
+  });
+}
+
+async function handleSendToCart() {
+  if (!isFormValid.value || isSendingToCart.value) return;
+
+  isSendingToCart.value = true;
+  try {
+    if (!closet.catalogCategories || closet.catalogCategories.length === 0) {
+      await closet.loadCatalogs();
+    }
+    if (!closet.customParts || closet.customParts.length === 0) {
+      await closet.loadCustomParts();
+    }
+
+    closet.syncCurrentCloset();
+    await closet.saveCurrentClosetExplicitly();
+
+    const result = await sendClosetToCart({
+      closetId: closet.currentClosetId,
+      closetName: displayName.value,
+      towers: closet.towers,
+      materials: closet.materials,
+      catalogCategories: closet.catalogCategories,
+      customParts: closet.customParts,
+    });
+
+    const formattedTotal = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+    }).format(result.totalPrice);
+
+    toast.success('Sent to Sierra Cart', {
+      description: `${result.itemCount} ${result.itemCount === 1 ? 'item' : 'items'} (${formattedTotal}) added. Redirecting to Cart...`,
+    });
+
+    setTimeout(() => {
+      window.location.assign(result.cartUrl);
+    }, 800);
+  } catch (err: any) {
+    toast.error('Failed to send closet to cart', {
+      description: err?.message || 'Please try again',
+    });
+  } finally {
+    isSendingToCart.value = false;
   }
 }
 </script>
@@ -265,19 +341,57 @@ async function handleProceedToOrder() {
           />
         </div>
 
-        <!-- Bottom Proceed Action Button -->
-        <div class="flex justify-center pt-6 pb-12">
-          <button
-            type="button"
-            :class="[
-              'w-full max-w-sm py-3.5 text-base font-semibold tracking-wide transition-all duration-200 shadow-lg rounded-xl',
-              'bg-slate-800/90 hover:bg-slate-700 text-white border border-slate-700/80 hover:border-slate-600',
-              !isFormValid && 'opacity-50 cursor-not-allowed hover:bg-slate-800/90 hover:border-slate-700/80',
-            ]"
-            @click="handleProceedToOrder"
-          >
-            Proceed to Order
-          </button>
+        <!-- Bottom Review Action Buttons -->
+        <div class="pt-4 pb-12 space-y-3">
+          <p v-if="!isFormValid" class="text-center text-xs text-slate-400">
+            Select all material options above to enable these actions.
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              :disabled="!isFormValid || isGeneratingDetailsPdf"
+              :class="[
+                'flex items-center justify-center gap-2 py-3.5 px-4 text-sm font-semibold tracking-wide transition-all duration-200 shadow-lg rounded-xl border',
+                isFormValid && !isGeneratingDetailsPdf
+                  ? 'bg-slate-800/90 hover:bg-slate-700 text-white border-slate-600/80 hover:border-sky-400/60 cursor-pointer'
+                  : 'bg-slate-900/60 text-slate-500 border-slate-800 opacity-50 cursor-not-allowed',
+              ]"
+              @click="handleDownloadClosetDetailsPdf"
+            >
+              <FileText class="w-4 h-4 shrink-0" />
+              <span>{{ isGeneratingDetailsPdf ? 'Generating...' : 'Closet Details' }}</span>
+            </button>
+
+            <button
+              type="button"
+              :disabled="!isFormValid"
+              :class="[
+                'flex items-center justify-center gap-2 py-3.5 px-4 text-sm font-semibold tracking-wide transition-all duration-200 shadow-lg rounded-xl border',
+                isFormValid
+                  ? 'bg-slate-800/90 hover:bg-slate-700 text-white border-slate-600/80 hover:border-sky-400/60 cursor-pointer'
+                  : 'bg-slate-900/60 text-slate-500 border-slate-800 opacity-50 cursor-not-allowed',
+              ]"
+              @click="handleGenerateDrawings"
+            >
+              <Layers class="w-4 h-4 shrink-0" />
+              <span>Generate Drawings</span>
+            </button>
+
+            <button
+              type="button"
+              :disabled="!isFormValid || isSendingToCart"
+              :class="[
+                'flex items-center justify-center gap-2 py-3.5 px-4 text-sm font-semibold tracking-wide transition-all duration-200 shadow-lg rounded-xl border',
+                isFormValid && !isSendingToCart
+                  ? 'bg-sky-500/90 hover:bg-sky-400 text-slate-950 border-sky-400 cursor-pointer'
+                  : 'bg-slate-900/60 text-slate-500 border-slate-800 opacity-50 cursor-not-allowed',
+              ]"
+              @click="handleSendToCart"
+            >
+              <ShoppingCart class="w-4 h-4 shrink-0" />
+              <span>{{ isSendingToCart ? 'Sending...' : 'Send to Cart' }}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -285,10 +399,10 @@ async function handleProceedToOrder() {
     <FooterBar
       back-label="Back to Build Closet"
       back-route="/closet/build"
-      forward-label="Proceed to Order"
+      forward-label=""
       forward-route=""
       :show-view-toggle="false"
-      @forward="handleProceedToOrder"
+      :show-forward="false"
     />
   </div>
 </template>

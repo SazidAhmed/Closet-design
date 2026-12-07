@@ -1,0 +1,521 @@
+import {
+  GRAIN_IDS,
+  MATERIAL_IDS,
+} from './materials/materialConstants';
+import {
+  hasCabinetsWithDoors,
+  hasGlassDoorCabinets,
+  isCabinetTower,
+} from '../../../composables/useMaterialHelpers';
+import {
+  type ClosetCabinetEntry,
+  type ClosetCatalogCategory,
+  type ClosetCatalogEntry,
+} from './closetCatalogs';
+import { isBlindCornerCabinet, type Tower } from './types/tower';
+
+export type ResolvedCatalogCabinet = {
+  catalog: ClosetCatalogEntry | null;
+  cabinet: ClosetCabinetEntry | null;
+};
+
+export function hasClosetRodInTower(tower: Tower): boolean {
+  const code = String(tower?.categoryCode || '').toUpperCase();
+  if (['CDH', 'CLH', 'CCH', 'CCL'].includes(code)) return true;
+  return (
+    Array.isArray(tower?.accessories) &&
+    tower.accessories.some((a) => a.type === 'rod' && Number(a.count) > 0)
+  );
+}
+
+export function findCatalogAndCabinetForTower(
+  catalogCategories: ClosetCatalogCategory[],
+  catalogId?: number,
+  cabinetId?: number,
+  cabinetCode?: string,
+): ResolvedCatalogCabinet {
+  if (!Array.isArray(catalogCategories)) {
+    return { catalog: null, cabinet: null };
+  }
+
+  let matchedCatalog: ClosetCatalogEntry | null = null;
+  let matchedCabinet: ClosetCabinetEntry | null = null;
+
+  for (const category of catalogCategories) {
+    const pools = [
+      ...(category.catalogs || []),
+      ...(category.cornerLeftCatalogs || []),
+      ...(category.cornerRightCatalogs || []),
+    ];
+
+    for (const catalog of pools) {
+      if (catalogId && Number(catalog.catalogId) === Number(catalogId)) {
+        matchedCatalog = catalog;
+      }
+
+      const foundCabinet = (catalog.cabinets || []).find(
+        (c) =>
+          (cabinetId && Number(c.id) === Number(cabinetId)) ||
+          (cabinetCode &&
+            String(c.code || '').trim().toLowerCase() ===
+              String(cabinetCode).trim().toLowerCase()),
+      );
+
+      if (foundCabinet) {
+        return { catalog, cabinet: foundCabinet };
+      }
+    }
+  }
+
+  return { catalog: matchedCatalog, cabinet: matchedCabinet };
+}
+
+export function resolveCabinetOptionForTower(
+  tower: Tower,
+  isBridge = false,
+): string | null {
+  if (isBridge) return null;
+
+  if (tower.doorMode === 'without_doors') {
+    return (tower.boxCount ?? 2) === 1 ? 'Single Box' : '2 Boxes (Standard)';
+  }
+
+  if (tower.doorMode === 'with_doors') {
+    if (isBlindCornerCabinet(tower) || (tower.doorCount ?? 1) === 1) {
+      return tower.doorHinge === 'right' ? 'Right Hinge' : 'Left Hinge';
+    }
+    return null;
+  }
+
+  return null;
+}
+
+export function buildSierraRoomMaterials(materials: any, towers: Tower[] = []): Record<string, any> {
+  const glassOnly = hasGlassDoorCabinets(towers) && !hasCabinetsWithDoors(towers);
+
+  return {
+    box_materials: materials?.box_materials || null,
+    box_material_colors: materials?.box_material_colors || null,
+    door_types:
+      glassOnly && materials?.glass_door_materials
+        ? { id: MATERIAL_IDS.GLASS_DOOR_TYPE_ID, title: 'Glass Doors' }
+        : materials?.door_types || null,
+    door_finish_materials:
+      glassOnly && materials?.glass_door_materials
+        ? materials.glass_door_materials
+        : materials?.door_finish_materials || null,
+    door_finish_material_colors:
+      glassOnly && materials?.glass_door_material_colors
+        ? materials.glass_door_material_colors
+        : materials?.door_finish_material_colors || null,
+    grains:
+      glassOnly
+        ? { id: GRAIN_IDS.N_A, title: 'N/A' }
+        : materials?.grains || null,
+    glass_or_mirror: materials?.glass_or_mirror || null,
+    glass_mirror_type: materials?.glass_mirror_type || null,
+    glass_door_materials: materials?.glass_door_materials || null,
+    glass_door_material_colors: materials?.glass_door_material_colors || null,
+    drawer_types: materials?.drawer_types || null,
+    drawer_materials: materials?.drawer_materials || null,
+    closet_rod_style: materials?.closet_rod_style || null,
+    closet_rod_style_id: materials?.closet_rod_style?.id || null,
+    closet_rod_style_title: materials?.closet_rod_style?.title || null,
+    closet_rod_style_image: materials?.closet_rod_style?.image || null,
+    custom_part_material: materials?.custom_part_material || null,
+    custom_part_material_color: materials?.custom_part_material_color || null,
+    custom_part_grain: materials?.custom_part_grain || null,
+  };
+}
+
+function buildItemRoomMaterials(materials: any, useGlassDoor: boolean): Record<string, any> {
+  if (useGlassDoor) {
+    return {
+      ...buildSierraRoomMaterials(materials, []),
+      door_types: { id: MATERIAL_IDS.GLASS_DOOR_TYPE_ID, title: 'Glass Doors' },
+      door_finish_materials: materials?.glass_door_materials || null,
+      door_finish_material_colors: materials?.glass_door_material_colors || null,
+      grains: { id: GRAIN_IDS.N_A, title: 'N/A' },
+    };
+  }
+  return buildSierraRoomMaterials(materials, []);
+}
+
+export function buildCabinetPricingRequest(params: {
+  tower: Tower;
+  cabinetId: number;
+  materials: any;
+  width: number;
+  height: number;
+  depth: number;
+  hasLegs?: boolean;
+  isBridge?: boolean;
+}): Record<string, any> {
+  const { tower, cabinetId, materials, width, height, depth, hasLegs, isBridge = false } = params;
+  const useGlassDoor = !isBridge && tower.doorMode === 'with_doors' && Boolean(tower.isGlassDoor);
+  const useRod = !isBridge && hasClosetRodInTower(tower);
+
+  const doorTypeId = useGlassDoor
+    ? MATERIAL_IDS.GLASS_DOOR_TYPE_ID
+    : materials?.door_types?.id || null;
+  const doorMaterialId = useGlassDoor
+    ? materials?.glass_door_materials?.id || null
+    : materials?.door_finish_materials?.id || null;
+  const doorMaterialColorId = useGlassDoor
+    ? materials?.glass_door_material_colors?.id || null
+    : materials?.door_finish_material_colors?.id || null;
+  const doorGrainId = useGlassDoor
+    ? GRAIN_IDS.N_A
+    : materials?.grains?.id || GRAIN_IDS.N_A;
+
+  return {
+    box_material_id: materials?.box_materials?.id || null,
+    box_material_color_id: materials?.box_material_colors?.id || null,
+    door_type_id: doorTypeId,
+    door_material_id: doorMaterialId,
+    door_material_color_id: doorMaterialColorId,
+    door_grain_id: doorGrainId,
+    glass_or_mirror: useGlassDoor ? materials?.glass_or_mirror?.key || null : null,
+    glass_mirror_type: useGlassDoor ? materials?.glass_mirror_type?.key || null : null,
+    drawer_type_id: materials?.drawer_types?.id || null,
+    drawer_material_id: materials?.drawer_materials?.id || null,
+    cabinet_id: cabinetId,
+    width_of_cabinet: Number(width),
+    height_of_cabinet: Number(height),
+    depth_of_cabinet: Number(depth),
+    remove_doors: false,
+    choosen_side: null,
+    cabinet_option: resolveCabinetOptionForTower(tower, isBridge),
+    has_legs: hasLegs !== undefined ? hasLegs : tower.doorMode === 'with_doors',
+    closet_rod_style_id: useRod ? materials?.closet_rod_style?.id || null : null,
+    closet_rod_style_title: useRod ? materials?.closet_rod_style?.title || null : null,
+  };
+}
+
+export function extractCabinetPriceFromResponse(response: any, cabinetCode?: string): number {
+  if (!response) return 0;
+
+  if (Array.isArray(response.auto_pricing) && response.auto_pricing.length > 0) {
+    const match = cabinetCode
+      ? response.auto_pricing.find((a: any) => a?.code === cabinetCode)
+      : null;
+    const entry = match || response.auto_pricing[0];
+    const autoPrice = parseFloat(entry?.new_cabinet_price || 0);
+    if (!Number.isNaN(autoPrice) && autoPrice > 0) {
+      return Math.round(autoPrice * 100) / 100;
+    }
+  }
+
+  if (Array.isArray(response.prices) && response.prices.length > 0) {
+    const match = cabinetCode
+      ? response.prices.find((p: any) => p?.code === cabinetCode)
+      : response.prices[0];
+    const basePrice = parseFloat(match?.price ?? match?.current_price ?? match?.original_price ?? 0);
+    if (!Number.isNaN(basePrice) && basePrice > 0) {
+      return Math.round(basePrice * 100) / 100;
+    }
+  }
+
+  return 0;
+}
+
+export function buildCustomPartPricingRequest(params: {
+  tower: Tower;
+  partDef: any;
+  materials: any;
+}): Record<string, any> {
+  const { tower, partDef, materials } = params;
+  const partMat = materials?.custom_part_material;
+  const partColor = materials?.custom_part_material_color;
+
+  return {
+    width: String(Number(tower.width || 0)),
+    height: String(Number(tower.height || 0)),
+    depth: String(Number(tower.depth || 0)),
+    parts_id: String(partDef.id),
+    material_id: String(partMat?.material_id ?? partMat?.id ?? ''),
+    part_material_color_id: String(partColor?.id ?? '1'),
+    part_title: String(partDef.title || tower.partType || 'Custom Part'),
+    custom_multiplier_input: '1',
+    custom_multiplier_dropdown: null,
+    material_id_2: '0',
+    width_2: '0',
+  };
+}
+
+export function extractCustomPartPriceFromResponse(response: any): number {
+  const raw = parseFloat(response?.part_prices?.final_price || 0);
+  if (Number.isNaN(raw) || raw < 0) return 0;
+  return Math.round(raw * 100) / 100;
+}
+
+export function buildSierraCabinetCartItem(params: {
+  tower: Tower;
+  catalog: ClosetCatalogEntry | null;
+  cabinet: ClosetCabinetEntry;
+  materials: any;
+  price: number;
+  width: number;
+  height: number;
+  depth: number;
+  orderId: string;
+  roomId: string;
+  isBridge?: boolean;
+}): Record<string, any> {
+  const {
+    tower,
+    catalog,
+    cabinet,
+    materials,
+    price,
+    width,
+    height,
+    depth,
+    orderId,
+    roomId,
+    isBridge = false,
+  } = params;
+
+  const useGlassDoor = !isBridge && tower.doorMode === 'with_doors' && Boolean(tower.isGlassDoor);
+  const useRod = !isBridge && hasClosetRodInTower(tower);
+  const option = resolveCabinetOptionForTower(tower, isBridge);
+
+  return {
+    type: 'cabinet',
+    cabinet: {
+      ...cabinet,
+      width: Number(cabinet.width || width),
+      height: Number(cabinet.height || height),
+      depth: Number(cabinet.depth || depth),
+    },
+    options: {
+      rightHinge: option === 'Right Hinge',
+      leftHinge: option === 'Left Hinge',
+      looseDoor: false,
+    },
+    option,
+    dimensions: {
+      width: Number(width).toFixed(4),
+      height: Number(height).toFixed(4),
+      depth: Number(depth).toFixed(4),
+    },
+    note: tower.label && tower.label !== cabinet.code ? `Closet section: ${tower.label}` : '',
+    images: [],
+    documents: [],
+    price,
+    quantity: 1,
+    lineSubtotal: price,
+    custom_multiplier_dropdown: null,
+    custom_multiplier_input: null,
+    orderId,
+    roomId,
+    catalogId: catalog?.catalogId ?? (isBridge ? (tower as any).bridgeCatalogId : tower.catalogId),
+    roomMaterials: buildItemRoomMaterials(materials, useGlassDoor),
+    removeDoors: false,
+    finishedSide: null,
+    golaStyleId: null,
+    golaStyleTitle: null,
+    golaStyleImage: null,
+    closetRodStyleId: useRod ? materials?.closet_rod_style?.id || null : null,
+    closetRodStyleTitle: useRod ? materials?.closet_rod_style?.title || null : null,
+    closetRodStyleImage: useRod ? materials?.closet_rod_style?.image || null : null,
+    hasLegs: Boolean((cabinet as any)?.legs ?? (tower.doorMode === 'with_doors')),
+    catalog: catalog
+      ? {
+          id: catalog.catalogId,
+          code: catalog.code,
+          name: tower.categoryName || catalog.code,
+          has_gola: 0,
+          has_closet_rod: useRod ? 1 : 0,
+        }
+      : null,
+    source: 'closet-designer',
+    closetTowerId: tower.id,
+    date: new Date().toISOString(),
+  };
+}
+
+export function buildSierraCustomPartCartItem(params: {
+  tower: Tower;
+  partDef: any;
+  materials: any;
+  pricingResponse: any;
+  price: number;
+  orderId: string;
+  roomId: string;
+}): Record<string, any> {
+  const { tower, partDef, materials, pricingResponse, price, orderId, roomId } = params;
+  const partMat = materials?.custom_part_material;
+  const partColor = materials?.custom_part_material_color;
+  const partGrain = materials?.custom_part_grain;
+  const partPrices = pricingResponse?.part_prices || {};
+
+  const matId = partMat?.material_id ?? partMat?.id;
+  const matTitle = partPrices.material_title || partMat?.title || partMat?.material_name || '';
+  const colorName = partPrices.part_material_color || partColor?.color || partColor?.title || '';
+
+  return {
+    type: 'custom-part',
+    orderId,
+    roomId,
+    partId: partDef.id,
+    materialId: matId,
+    materialColorId: partColor?.id,
+    material2Id: null,
+    material2: null,
+    part: {
+      id: partDef.id,
+      name: partDef.title,
+      title: partPrices.parts_title || partDef.title,
+      image: partDef.image || null,
+    },
+    material: {
+      id: matId,
+      name: matTitle,
+      title: matTitle,
+    },
+    materialColor: {
+      id: partColor?.id,
+      color: colorName,
+      name: colorName,
+    },
+    dimensions: {
+      width: Number(tower.width).toFixed(4),
+      height: Number(tower.height).toFixed(4),
+      depth: Number(tower.depth).toFixed(4),
+    },
+    calculatedDimensions: {
+      width: partPrices.w ?? tower.width,
+      height: partPrices.h ?? tower.height,
+      depth: partPrices.d ?? tower.depth,
+    },
+    price,
+    quantity: 1,
+    lineSubtotal: price,
+    pricing: partPrices || null,
+    multiplier: 1,
+    note: tower.orientation ? `Orientation: ${tower.orientation}` : '',
+    images: [],
+    documents: [],
+    date: new Date().toISOString(),
+    part_material: colorName ? `${matTitle} - ${colorName}` : matTitle,
+    material3Id: null,
+    material3: null,
+    linearFeetExtraWire: null,
+    grain: partGrain || null,
+    catalogId: partDef.id,
+    roomMaterials: buildSierraRoomMaterials(materials, [tower]),
+    dimensionVisibility: {
+      width: Boolean(partDef.has_width ?? 1),
+      height: Boolean(partDef.has_height ?? 1),
+      depth: Boolean(partDef.has_depth ?? 1),
+    },
+    catalog: {
+      id: partDef.id,
+      name: partDef.title,
+      title: partDef.title,
+      has_width: partDef.has_width ?? 1,
+      has_height: partDef.has_height ?? 1,
+      has_depth: partDef.has_depth ?? 1,
+    },
+    source: 'closet-designer',
+    closetTowerId: tower.id,
+  };
+}
+
+function createUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `order-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function mergeClosetIntoCartSnapshot(
+  snapshot: any,
+  params: {
+    closetId?: string | null;
+    closetName: string;
+    roomMaterials: Record<string, any>;
+    items: Array<Record<string, any>>;
+  },
+): {
+  cart: any[];
+  orders: Record<string, any>;
+  currentOrderId: string;
+  selectedRoomId: string;
+  selectedCatalog: any;
+  selectedSearchType: string | null;
+} {
+  const existingCart: any[] = Array.isArray(snapshot?.cart) ? [...snapshot.cart] : [];
+  const existingOrders: Record<string, any> =
+    snapshot?.orders && typeof snapshot.orders === 'object'
+      ? JSON.parse(JSON.stringify(snapshot.orders))
+      : {};
+
+  // Pick existing active order (non-'new-order') or create a new order
+  let targetOrderId: string | null =
+    snapshot?.currentOrderId &&
+    snapshot.currentOrderId !== 'new-order' &&
+    existingOrders[snapshot.currentOrderId]
+      ? String(snapshot.currentOrderId)
+      : null;
+
+  if (!targetOrderId) {
+    const firstValid = Object.keys(existingOrders).find((id) => id !== 'new-order');
+    targetOrderId = firstValid || createUuid();
+  }
+
+  const nowIso = new Date().toISOString();
+  if (!existingOrders[targetOrderId]) {
+    existingOrders[targetOrderId] = {
+      id: targetOrderId,
+      name: params.closetName || 'Closet Order',
+      rooms: {},
+      series: { description: '' },
+      customPart: '',
+      createdAt: nowIso,
+    };
+  }
+
+  if (!existingOrders[targetOrderId].rooms) {
+    existingOrders[targetOrderId].rooms = {};
+  }
+
+  const targetRoomId = params.closetId
+    ? `closet-${params.closetId}`
+    : `closet-${Date.now()}`;
+
+  existingOrders[targetOrderId].rooms[targetRoomId] = {
+    id: targetRoomId,
+    name: params.closetName || 'Closet',
+    materials: params.roomMaterials,
+    source: 'closet-designer',
+  };
+  existingOrders[targetOrderId].updatedAt = nowIso;
+
+  // Replace any prior items for this same closet room so re-sending updates cleanly
+  const filteredCart = existingCart.filter(
+    (item) => !(item?.orderId === targetOrderId && item?.roomId === targetRoomId),
+  );
+
+  const baseTimestamp = Date.now();
+  const stampedItems = params.items.map((item, idx) => ({
+    ...item,
+    id: baseTimestamp + idx + Math.random(),
+    orderId: targetOrderId,
+    roomId: targetRoomId,
+  }));
+
+  return {
+    cart: [...filteredCart, ...stampedItems],
+    orders: existingOrders,
+    currentOrderId: targetOrderId,
+    selectedRoomId: targetRoomId,
+    selectedCatalog: snapshot?.selectedCatalog ?? null,
+    selectedSearchType: snapshot?.selectedSearchType ?? null,
+  };
+}
+
+export function isTowerCabinet(tower: Tower): boolean {
+  return isCabinetTower(tower);
+}

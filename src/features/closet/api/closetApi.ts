@@ -42,6 +42,7 @@ function mapCabinet(raw: any): ClosetCabinetEntry {
   return {
     id: Number(raw.id ?? 0),
     code: String(raw.code ?? ''),
+    description: raw.description ? String(raw.description) : undefined,
     width: Number(raw.width ?? 0),
     height: Number(raw.height ?? 0),
     depth: Number(raw.depth ?? 0),

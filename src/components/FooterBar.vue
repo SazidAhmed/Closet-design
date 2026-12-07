@@ -5,16 +5,22 @@ import { ChevronLeft, ChevronRight, Share2 } from "lucide-vue-next";
 
 const router = useRouter();
 
-const props = defineProps<{
-  backLabel: string;
-  backRoute: string;
-  forwardLabel: string;
-  forwardRoute: string;
-  price?: number;
-  showViewToggle?: boolean;
-  showShare?: boolean;
-  transitioning?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    backLabel: string;
+    backRoute: string;
+    forwardLabel: string;
+    forwardRoute: string;
+    price?: number;
+    showViewToggle?: boolean;
+    showShare?: boolean;
+    showForward?: boolean;
+    transitioning?: boolean;
+  }>(),
+  {
+    showForward: true,
+  }
+);
 
 const emit = defineEmits<{
   (e: "share"): void;
@@ -63,7 +69,7 @@ function formatPrice(price: number): string {
         Share Design
       </button>
 
-      <button class="footer-nav-btn forward" @click="handleForward">
+      <button v-if="showForward !== false" class="footer-nav-btn forward" @click="handleForward">
         <span>{{ forwardLabel }}</span>
         <ChevronRight :size="16" />
       </button>

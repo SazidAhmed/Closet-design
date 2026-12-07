@@ -1,0 +1,325 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { buildClosetDetailsReport } from '../src/features/closet/domain/closetDetailsReport'
+import { createClosetDetailsPdfDocument } from '../src/features/closet/utils/generateClosetDetailsPdf'
+import type { ClosetCatalogCategory } from '../src/features/closet/domain/closetCatalogs'
+import type { Tower } from '../src/features/closet/domain/types/tower'
+
+// Stub router & child components for lightweight ReviewPage button-gating test
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return {
+    ...actual,
+    useRouter: () => ({ push: vi.fn(), currentRoute: { value: { path: '/closet/review' } } }),
+    useRoute: () => ({ path: '/closet/review', query: {} } as any),
+  }
+})
+
+describe('Closet Details Report & PDF', () => {
+  const sampleCategories: ClosetCatalogCategory[] = [
+    {
+      doorMode: 'with_doors',
+      categoryCode: 'CAS',
+      categoryName: 'Shelves',
+      catalogs: [
+        {
+          catalogId: 190,
+          code: 'CAS128423-429623',
+          minW: 12,
+          maxW: 42,
+          minD: 23,
+          maxD: 23,
+          minH: 84,
+          maxH: 96,
+          cabinets: [
+            {
+              id: 3665,
+              code: 'CAS158423',
+              description: '1 Door, 1 Fixed & 6 Adj Shelves',
+              width: 15,
+              height: 84,
+              depth: 23,
+              minW: 13,
+              maxW: 16,
+              minH: 80,
+              maxH: 85,
+              minD: 23,
+              maxD: 23,
+              boxOptions: [2],
+              numberOfShelves: 7,
+              numOfDrawers: 0,
+              numOfRollouts: 0,
+              basePrice: '450.00',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      doorMode: 'without_doors',
+      categoryCode: 'CAS',
+      categoryName: 'Shelves',
+      cornerCatalogIds: [215],
+      catalogs: [
+        {
+          catalogId: 215,
+          code: 'CRB058415-159615',
+          minW: 1,
+          maxW: 16,
+          minD: 15,
+          maxD: 16,
+          minH: 84,
+          maxH: 96,
+          cabinets: [
+            {
+              id: 4100,
+              code: 'CRB088415',
+              description: 'Corner Right Bridge Shelves',
+              width: 8,
+              height: 84,
+              depth: 15,
+              minW: 6,
+              maxW: 10,
+              minH: 80,
+              maxH: 85,
+              minD: 15,
+              maxD: 16,
+              boxOptions: [2],
+              numberOfShelves: 5,
+              numOfDrawers: 0,
+              numOfRollouts: 0,
+              basePrice: '200.00',
+            },
+          ],
+        },
+      ],
+    },
+  ]
+
+  const sampleMaterials = {
+    box_materials: { id: 1, title: 'Natural Plywood' },
+    door_types: { id: 1, title: 'Slab' },
+    door_finish_materials: { id: 1, title: 'Melamine' },
+    door_finish_material_colors: { id: 1177, color: 'White Melamine', has_grain: 0 },
+    grains: { id: 1, title: 'N/A' },
+    closet_rod_style: { id: 2, title: 'Matte Chrome' },
+    custom_part_material: { id: 21, title: 'Zenit' },
+    custom_part_material_color: { id: 601, title: 'Albero SM (NEW)' },
+    custom_part_grain: { id: 'na', title: 'N/A' },
+  }
+
+  it('builds report with cabinets first, then custom parts, resolving DB descriptions and aggregating identical items without pricing', () => {
+    const towers: any[] = [
+      // Custom part listed BEFORE cabinets in raw array to verify sorting/separation
+      {
+        id: 'part_1',
+        label: 'Panel',
+        partType: 'panel',
+        width: 0.75,
+        height: 84,
+        depth: 23,
+        attachedToTowerId: 'cab_1',
+        accessories: [],
+      },
+      {
+        id: 'cab_1',
+        label: 'Shelves 1',
+        doorMode: 'with_doors',
+        categoryCode: 'CAS',
+        categoryName: 'Shelves',
+        cabinetId: 3665,
+        cabinetCode: 'CAS158423',
+        width: 15,
+        height: 84,
+        depth: 23,
+        doorCount: 1,
+        doorHinge: 'left',
+        accessories: [],
+      },
+      {
+        id: 'cab_2',
+        label: 'Shelves 2',
+        doorMode: 'with_doors',
+        categoryCode: 'CAS',
+        categoryName: 'Shelves',
+        cabinetId: 3665,
+        cabinetCode: 'CAS158423',
+        width: 15,
+        height: 84,
+        depth: 23,
+        doorCount: 1,
+        doorHinge: 'left',
+        accessories: [],
+      },
+      {
+        id: 'cab_3',
+        label: 'Corner Shelves',
+        doorMode: 'without_doors',
+        categoryCode: 'CAS',
+        categoryName: 'Shelves',
+        cabinetId: 4001,
+        cabinetCode: 'CAS158415',
+        width: 30,
+        height: 84,
+        depth: 15,
+        boxCount: 2,
+        isCorner: true,
+        cornerBridgeWidth: 8,
+        cornerBridgeDepth: 15,
+        bridgeCabinetId: 4100,
+        bridgeCabinetCode: 'CRB088415',
+        accessories: [],
+      },
+    ]
+
+    const report = buildClosetDetailsReport({
+      closetName: 'Master Closet',
+      orderId: 'order-123',
+      towers: towers as Tower[],
+      materials: sampleMaterials,
+      catalogCategories: sampleCategories,
+      customParts: [{ id: 1, title: 'Panel' }],
+      generatedAt: 'Dec 7, 2026',
+    })
+
+    // Cabinets grouped & ordered first
+    expect(report.cabinets).toHaveLength(3)
+    expect(report.cabinets[0]).toEqual({
+      quantity: 2,
+      code: 'CAS158423',
+      description: '1 Door, 1 Fixed & 6 Adj Shelves | W: 15", H: 84", D: 23" | Left Hinge',
+    })
+    expect(report.cabinets[1]?.code).toBe('CAS158415')
+    expect(report.cabinets[2]).toEqual({
+      quantity: 1,
+      code: 'CRB088415',
+      description: 'Corner Right Bridge Shelves | W: 8", H: 84", D: 15"',
+    })
+
+    // Custom parts listed second
+    expect(report.customParts).toHaveLength(1)
+    expect(report.customParts[0]?.code).toBe('Panel')
+    expect(report.customParts[0]?.description).toContain('Attached to CAS158423')
+    expect(report.customParts[0]?.description).toContain('Zenit - Albero SM (NEW)')
+
+    // Ensure no pricing text appears in the serialized report
+    const serialized = JSON.stringify(report)
+    expect(serialized).not.toContain('450')
+    expect(serialized).not.toContain('200')
+    expect(serialized).not.toContain('$')
+  })
+
+  it('creates a valid PDF document without throwing', () => {
+    const report = buildClosetDetailsReport({
+      closetName: 'Walk-In Closet',
+      orderId: 'ord-1',
+      towers: [
+        {
+          id: 'c1',
+          label: 'Shelves',
+          doorMode: 'without_doors',
+          categoryCode: 'CAS',
+          cabinetCode: 'CAS248415',
+          width: 24,
+          height: 84,
+          depth: 15,
+          boxCount: 2,
+          accessories: [],
+        },
+      ],
+      materials: sampleMaterials,
+      catalogCategories: sampleCategories,
+    })
+
+    const doc = createClosetDetailsPdfDocument(report)
+    const pdfOutput = doc.output('datauristring')
+    expect(pdfOutput).toContain('data:application/pdf')
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('ReviewPage Action Buttons Gating', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('renders Closet Details, Generate Drawings, and Send to Cart disabled until all materials are selected', async () => {
+    const { default: ReviewPage } = await import('../src/features/closet/views/ReviewPage.vue')
+    const { useClosetStore } = await import('../src/stores/useClosetStore')
+
+    const store = useClosetStore()
+    store.towers = [
+      {
+        id: 't1',
+        label: 'Shelves 1',
+        doorMode: 'without_doors',
+        categoryCode: 'CAS',
+        width: 24,
+        height: 84,
+        depth: 15,
+        accessories: [],
+      },
+    ]
+    store.roomComponents = {
+      box_materials: [{ id: 1, title: 'Natural Plywood' }],
+      box_material_colors: [],
+      door_types: [{ id: 1, title: 'Slab' }],
+      door_finish_materials: [{ id: 1, door_type_id: 1, title: 'Melamine' }],
+      door_finish_material_colors: [{ id: 1177, door_finish_material_id: 1, color: 'White Melamine', has_grain: 0 }],
+      grains: [{ id: 1, title: 'N/A' }],
+      drawer_types: [{ id: 8, title: 'Blum Undermount Melamine' }],
+      drawer_materials: [{ id: 30, drawer_type_id: 8, title: 'White Melamine' }],
+      closet_rod_styles: [{ id: 2, title: 'Matte Chrome' }],
+    }
+    store.customPartMaterials = [
+      { id: 21, material_id: 21, title: 'Zenit', vertical_grain: 0, material_colors: [{ id: 601, color: 'Albero SM', has_grain: 0 }] },
+    ]
+    vi.spyOn(store, 'loadRoomComponents').mockResolvedValue(store.roomComponents)
+    vi.spyOn(store, 'loadCustomPartMaterials').mockResolvedValue(store.customPartMaterials)
+    vi.spyOn(store, 'loadCatalogs').mockResolvedValue()
+    vi.spyOn(store, 'loadCustomParts').mockResolvedValue()
+
+    const wrapper = mount(ReviewPage, {
+      global: {
+        stubs: {
+          TopToolbar: true,
+          OpenDesignModal: true,
+          FooterBar: true,
+          MaterialSelectionForm: true,
+        },
+      },
+    })
+
+    const getBtn = (label: string) =>
+      wrapper.findAll('button').find((b) => b.text().includes(label))!
+
+    const detailsBtn = getBtn('Closet Details')
+    const drawingsBtn = getBtn('Generate Drawings')
+    const cartBtn = getBtn('Send to Cart')
+
+    expect(detailsBtn.exists()).toBe(true)
+    expect(drawingsBtn.exists()).toBe(true)
+    expect(cartBtn.exists()).toBe(true)
+
+    // Initially disabled because Box Material, Closet Rod, and Custom Parts Material/Color are not selected
+    expect((detailsBtn.element as HTMLButtonElement).disabled).toBe(true)
+    expect((drawingsBtn.element as HTMLButtonElement).disabled).toBe(true)
+    expect((cartBtn.element as HTMLButtonElement).disabled).toBe(true)
+
+    // Select all required materials
+    store.setMaterials({
+      box_materials: { id: 1, title: 'Natural Plywood' },
+      closet_rod_style: { id: 2, title: 'Matte Chrome' },
+      custom_part_material: { id: 21, title: 'Zenit' },
+      custom_part_material_color: { id: 601, title: 'Albero SM' },
+      custom_part_grain: { id: 'na', title: 'N/A' },
+    })
+    await wrapper.vm.$nextTick()
+
+    expect((detailsBtn.element as HTMLButtonElement).disabled).toBe(false)
+    expect((drawingsBtn.element as HTMLButtonElement).disabled).toBe(false)
+    expect((cartBtn.element as HTMLButtonElement).disabled).toBe(false)
+  })
+})
