@@ -73,6 +73,19 @@ export default {
   },
 
   /**
+   * Update an existing closet design (e.g. rename title).
+   */
+  async updateCloset(id: string, payload: Record<string, any>): Promise<any> {
+    try {
+      const response = await http.put(`/closets/${id}`, payload);
+      return response.data?.data;
+    } catch (error: any) {
+      console.error(`Update Closet API Error:`, error.response?.data || error.message);
+      throw error;
+    }
+  },
+
+  /**
    * Delete a closet design by ID.
    */
   async deleteCloset(id: string): Promise<any> {

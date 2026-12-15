@@ -13,6 +13,7 @@ vi.mock('../src/services/ClosetService', () => ({
     getClosets: vi.fn(),
     getClosetById: vi.fn(),
     saveCloset: vi.fn(),
+    updateCloset: vi.fn(),
     deleteCloset: vi.fn(),
     syncClosets: vi.fn(),
   },
@@ -138,5 +139,63 @@ describe('OpenDesignModal', () => {
 
     expect(ClosetService.deleteCloset).toHaveBeenCalledWith('closet-db-delete')
     expect(wrapper.text()).not.toContain('To Delete')
+  })
+
+  it('edits and updates a saved design title from the modal and syncs currentClosetName', async () => {
+    localStorage.setItem('access_token', 'mock_token_abc')
+
+    const savedDesigns = [
+      {
+        id: 'closet-db-edit',
+        name: 'hjhjhj',
+        shelves: [],
+        created_at: '2026-12-15T10:00:00Z',
+        updated_at: '2026-12-15T10:11:00Z',
+      },
+    ]
+
+    vi.mocked(ClosetService.getClosets).mockResolvedValueOnce(savedDesigns)
+    vi.mocked(ClosetService.updateCloset).mockResolvedValueOnce({
+      id: 'closet-db-edit',
+      name: 'Master Walk-In',
+      updated_at: '2026-12-15T10:20:00Z',
+    })
+
+    const store = useClosetStore()
+    store.currentClosetId = 'closet-db-edit'
+    store.currentClosetName = 'hjhjhj'
+    store.closets = [{ id: 'closet-db-edit', name: 'hjhjhj', createdAt: '', updatedAt: '', shelves: [] }]
+
+    const wrapper = mount(OpenDesignModal, {
+      props: { open: true },
+    })
+
+    await flushPromises()
+
+    const editBtn = wrapper.find('[data-testid="edit-design-btn-closet-db-edit"]')
+    expect(editBtn.exists()).toBe(true)
+    await editBtn.trigger('click')
+
+    const input = wrapper.find('[data-testid="edit-title-input-closet-db-edit"]')
+    expect(input.exists()).toBe(true)
+    expect((input.element as HTMLInputElement).value).toBe('hjhjhj')
+
+    // Rejects empty title without calling API
+    await input.setValue('   ')
+    await wrapper.find('[data-testid="save-title-btn-closet-db-edit"]').trigger('click')
+    expect(wrapper.text()).toContain('Design title cannot be empty.')
+    expect(ClosetService.updateCloset).not.toHaveBeenCalled()
+
+    // Saves valid updated title
+    await input.setValue('Master Walk-In')
+    await wrapper.find('[data-testid="save-title-btn-closet-db-edit"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+
+    expect(ClosetService.updateCloset).toHaveBeenCalledWith('closet-db-edit', { name: 'Master Walk-In' })
+    expect(wrapper.text()).toContain('Master Walk-In')
+    expect(wrapper.find('[data-testid="edit-title-input-closet-db-edit"]').exists()).toBe(false)
+    expect(store.currentClosetName).toBe('Master Walk-In')
+    expect(store.closets[0]?.name).toBe('Master Walk-In')
   })
 })

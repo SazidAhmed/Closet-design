@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { X, FolderOpen, AlertTriangle, Loader2 } from "lucide-vue-next";
+import { computed, nextTick, ref, watch } from "vue";
+import { X, FolderOpen, AlertTriangle, Loader2, Pencil } from "lucide-vue-next";
 import { useClosetStore } from "../stores/useClosetStore";
 import { useAppStore } from "../stores/useAppStore";
 import type { ClosetRecord } from "../features/closet/domain/schema";
@@ -20,9 +20,13 @@ const appStore = useAppStore();
 const isLoading = ref(false);
 const isOpening = ref(false);
 const isDeleting = ref(false);
+const isUpdatingTitle = ref(false);
 const errorMessage = ref("");
 const pendingDesign = ref<ClosetRecord | null>(null);
 const pendingDeleteDesign = ref<ClosetRecord | null>(null);
+const editingDesignId = ref<string | null>(null);
+const editingTitle = ref("");
+const editTitleInputRef = ref<HTMLInputElement[] | HTMLInputElement | null>(null);
 const remoteDesigns = ref<ClosetRecord[]>([]);
 
 const hasAuthToken = computed(() => {
@@ -47,12 +51,16 @@ watch(
     if (!isOpen) {
       pendingDesign.value = null;
       pendingDeleteDesign.value = null;
+      editingDesignId.value = null;
+      editingTitle.value = "";
       errorMessage.value = "";
       return;
     }
 
     pendingDesign.value = null;
     pendingDeleteDesign.value = null;
+    editingDesignId.value = null;
+    editingTitle.value = "";
     errorMessage.value = "";
     remoteDesigns.value = [];
 
@@ -106,17 +114,103 @@ function formatDate(dateStr?: string): string {
 
 function requestOpenDesign(design: ClosetRecord) {
   pendingDeleteDesign.value = null;
+  editingDesignId.value = null;
   pendingDesign.value = design;
 }
 
 function requestDeleteDesign(design: ClosetRecord) {
   pendingDesign.value = null;
+  editingDesignId.value = null;
   pendingDeleteDesign.value = design;
 }
 
 function cancelConfirmation() {
   pendingDesign.value = null;
   pendingDeleteDesign.value = null;
+}
+
+function startEditTitle(design: ClosetRecord) {
+  pendingDesign.value = null;
+  pendingDeleteDesign.value = null;
+  errorMessage.value = "";
+  editingDesignId.value = design.id;
+  editingTitle.value = design.name || "";
+  nextTick(() => {
+    const el = Array.isArray(editTitleInputRef.value)
+      ? editTitleInputRef.value[0]
+      : editTitleInputRef.value;
+    el?.focus();
+    el?.select();
+  });
+}
+
+function cancelEditTitle() {
+  editingDesignId.value = null;
+  editingTitle.value = "";
+  errorMessage.value = "";
+}
+
+async function saveEditTitle(design: ClosetRecord) {
+  if (isUpdatingTitle.value) return;
+  const trimmed = editingTitle.value.trim();
+  if (!trimmed) {
+    errorMessage.value = "Design title cannot be empty.";
+    return;
+  }
+
+  if (trimmed === (design.name || "").trim()) {
+    cancelEditTitle();
+    return;
+  }
+
+  isUpdatingTitle.value = true;
+  errorMessage.value = "";
+
+  try {
+    const { default: ClosetService } = await import(
+      "../services/ClosetService"
+    );
+    const updated = await ClosetService.updateCloset(design.id, {
+      name: trimmed,
+    });
+    const finalName = updated?.name || trimmed;
+    const updatedAt = updated?.updated_at || updated?.updatedAt || new Date().toISOString();
+
+    remoteDesigns.value = remoteDesigns.value
+      .filter(
+        (d) =>
+          d.id === design.id ||
+          (d.name || "").trim().toLowerCase() !== finalName.toLowerCase()
+      )
+      .map((d) =>
+        d.id === design.id
+          ? { ...d, name: finalName, updatedAt }
+          : d
+      );
+
+    closet.closets = closet.closets
+      .filter(
+        (c) =>
+          c.id === design.id ||
+          (c.name || "").trim().toLowerCase() !== finalName.toLowerCase()
+      )
+      .map((c) =>
+        c.id === design.id
+          ? { ...c, name: finalName, updatedAt }
+          : c
+      );
+
+    if (closet.currentClosetId === design.id) {
+      closet.currentClosetName = finalName;
+    }
+    closet.persistToLocalStorageOnly();
+    editingDesignId.value = null;
+    editingTitle.value = "";
+  } catch {
+    errorMessage.value = "Failed to update the design title.";
+  } finally {
+    isUpdatingTitle.value = false;
+  }
 }
 
 async function confirmDeleteDesign() {
@@ -283,7 +377,20 @@ async function confirmOpenDesign() {
             :class="{ active: design.id === closet.currentClosetId }"
           >
             <div class="design-info">
-              <div class="design-name-row">
+              <div v-if="editingDesignId === design.id" class="edit-title-row">
+                <input
+                  ref="editTitleInputRef"
+                  v-model="editingTitle"
+                  type="text"
+                  class="edit-title-input"
+                  :data-testid="`edit-title-input-${design.id}`"
+                  :disabled="isUpdatingTitle"
+                  placeholder="Enter design title"
+                  @keyup.enter="saveEditTitle(design)"
+                  @keyup.esc="cancelEditTitle"
+                />
+              </div>
+              <div v-else class="design-name-row">
                 <span class="design-name">{{ design.name }}</span>
                 <span
                   v-if="design.id === closet.currentClosetId"
@@ -299,7 +406,33 @@ async function confirmOpenDesign() {
                 </span>
               </div>
             </div>
-            <div class="row-actions">
+            <div v-if="editingDesignId === design.id" class="row-actions">
+              <button
+                class="save-title-btn"
+                :data-testid="`save-title-btn-${design.id}`"
+                :disabled="isUpdatingTitle"
+                @click="saveEditTitle(design)"
+              >
+                {{ isUpdatingTitle ? "Saving..." : "Save" }}
+              </button>
+              <button
+                class="cancel-title-btn"
+                :data-testid="`cancel-title-btn-${design.id}`"
+                :disabled="isUpdatingTitle"
+                @click="cancelEditTitle"
+              >
+                Cancel
+              </button>
+            </div>
+            <div v-else class="row-actions">
+              <button
+                class="edit-btn"
+                title="Edit title"
+                :data-testid="`edit-design-btn-${design.id}`"
+                @click="startEditTitle(design)"
+              >
+                <Pencil :size="14" />
+              </button>
               <button
                 class="open-btn"
                 :data-testid="`open-design-btn-${design.id}`"
@@ -498,6 +631,86 @@ async function confirmOpenDesign() {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.edit-title-row {
+  display: flex;
+  align-items: center;
+}
+
+.edit-title-input {
+  width: 100%;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(2, 6, 23, 0.7);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+}
+
+.edit-title-input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+
+.edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.edit-btn:hover {
+  background: rgba(148, 163, 184, 0.25);
+  color: #f8fafc;
+}
+
+.save-title-btn {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.save-title-btn:hover:not(:disabled) {
+  background: #38bdf8;
+  color: #0f172a;
+}
+
+.cancel-title-btn {
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.cancel-title-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.save-title-btn:disabled,
+.cancel-title-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .open-btn {
