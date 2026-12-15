@@ -286,7 +286,7 @@ describe('Closet Name Feature', () => {
       expect(badge.text()).toBe('Luxury Master Closet')
     })
 
-    it('displays the closet title badge in FloorPlan top nav when a closet name exists', async () => {
+    it('does not display the closet title badge in FloorPlan top nav even when a closet name exists', async () => {
       const closet = useClosetStore()
       closet.createCloset('Hallway Closet')
 
@@ -305,8 +305,8 @@ describe('Closet Name Feature', () => {
       await nextTick()
 
       const badge = wrapper.find('.toolbar-title-badge')
-      expect(badge.exists()).toBe(true)
-      expect(badge.text()).toBe('Hallway Closet')
+      expect(badge.exists()).toBe(false)
+      expect(wrapper.find('.toolbar-title-text').text()).toBe('Floor Plan')
     })
   })
 })

@@ -76,15 +76,6 @@ const showClosetNameDialog = ref(false);
 const closetNameInput = ref("");
 const closetNameInputRef = ref<HTMLInputElement | null>(null);
 
-const closetTitle = computed(() => {
-  return (
-    closetStore.currentClosetName ||
-    (closetStore.closets && closetStore.closets.length > 0
-      ? closetStore.closets[closetStore.closets.length - 1].name
-      : "")
-  );
-});
-
 function handleBuildClosetClick() {
   closetNameInput.value = closetStore.currentClosetName || "";
   showClosetNameDialog.value = true;
@@ -4260,9 +4251,6 @@ function dimLinePoints(wall: {
     >
       <template #title>
         <div class="toolbar-title-wrap">
-          <span v-if="closetTitle" class="toolbar-title-badge">
-            {{ closetTitle }}
-          </span>
           <span class="toolbar-title-text">Floor Plan</span>
         </div>
       </template>
