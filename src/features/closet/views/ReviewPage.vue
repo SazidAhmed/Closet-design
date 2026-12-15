@@ -35,7 +35,7 @@ const orderId = computed(() => closet.currentClosetId || 'new-order');
 const displayName = computed(() => closet.currentClosetName || 'Closet Order');
 
 const isFormValid = computed(() => {
-  return validateFormCompleteness(closet.materials, closet.towers);
+  return validateFormCompleteness(closet.materials, closet.towers, closet.catalogCategories);
 });
 
 function syncMaterialDefaultsAndConstraints() {
@@ -44,7 +44,8 @@ function syncMaterialDefaultsAndConstraints() {
   const patch: Record<string, any> = computeHiddenMaterialDefaultsPatch(
     closet.materials,
     closet.towers,
-    closet.roomComponents
+    closet.roomComponents,
+    closet.catalogCategories
   );
 
   // Enforce allowed Door Type / Door Material restrictions if visible
@@ -125,7 +126,7 @@ function syncMaterialDefaultsAndConstraints() {
 }
 
 watch(
-  [() => closet.roomComponents, () => closet.customPartMaterials, () => closet.towers],
+  [() => closet.roomComponents, () => closet.customPartMaterials, () => closet.towers, () => closet.catalogCategories],
   () => {
     syncMaterialDefaultsAndConstraints();
   },
@@ -279,6 +280,7 @@ async function handleSendToCart() {
             :room-components="closet.roomComponents"
             :towers="closet.towers"
             :custom-part-materials="closet.customPartMaterials"
+            :catalog-categories="closet.catalogCategories"
             @update:material="onMaterialUpdate"
           />
         </div>

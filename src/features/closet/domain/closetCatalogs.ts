@@ -59,6 +59,7 @@ export type ClosetCatalogEntry = {
   maxD: number;
   minH: number;
   maxH: number;
+  has_closet_rod?: number | boolean;
   cabinets: ClosetCabinetEntry[];
 };
 
@@ -1216,6 +1217,10 @@ export async function loadCatalogCategories(
               maxD: catMaxD > 0 ? catMaxD : (cabMaxD > 0 ? cabMaxD : 60),
               minH: catMinH > 0 ? catMinH : (cabMinH > 0 ? cabMinH : 84),
               maxH: catMaxH > 0 ? catMaxH : (cabMaxH > 0 ? cabMaxH : 250),
+              has_closet_rod:
+                (catalog as any).has_closet_rod !== undefined
+                  ? Number((catalog as any).has_closet_rod)
+                  : undefined,
               cabinets: mappedCabinets,
             };
           });

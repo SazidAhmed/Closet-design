@@ -1,5 +1,6 @@
 import {
   hasCabinetsWithDoors,
+  hasClosetRodCabinets,
   hasCustomParts,
   hasDrawerCabinets,
   hasGlassDoorCabinets,
@@ -93,7 +94,11 @@ function groupRows(rows: Array<{ code: string; description: string }>): ClosetDe
   return Array.from(grouped.values());
 }
 
-function buildMaterialsSummary(materials: any, towers: Tower[]): ClosetDetailsMaterialRow[] {
+function buildMaterialsSummary(
+  materials: any,
+  towers: Tower[],
+  catalogCategories: ClosetCatalogCategory[] = [],
+): ClosetDetailsMaterialRow[] {
   if (!materials) return [];
   const rows: ClosetDetailsMaterialRow[] = [];
 
@@ -145,7 +150,7 @@ function buildMaterialsSummary(materials: any, towers: Tower[]): ClosetDetailsMa
     }
   }
 
-  if (materials.closet_rod_style) {
+  if (hasClosetRodCabinets(towers, catalogCategories) && materials.closet_rod_style) {
     rows.push({ label: 'Closet Rod', value: getTitle(materials.closet_rod_style) });
   }
 
@@ -284,7 +289,7 @@ export function buildClosetDetailsReport(params: {
         minute: '2-digit',
         hour12: true,
       }),
-    materials: buildMaterialsSummary(params.materials, towers),
+    materials: buildMaterialsSummary(params.materials, towers, catalogCategories),
     cabinets: groupRows(rawCabinets),
     customParts: groupRows(rawCustomParts),
   };

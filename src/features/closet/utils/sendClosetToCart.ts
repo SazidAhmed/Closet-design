@@ -133,6 +133,7 @@ export async function sendClosetToCart(params: {
         height: tower.height,
         depth: tower.depth,
         hasLegs: Boolean((cabinetEntry as any)?.legs ?? (tower.doorMode === 'with_doors')),
+        catalog,
       });
 
       const priceRes = await ClosetService.getCabinetPrice(resolvedCatalogId, pricePayload);

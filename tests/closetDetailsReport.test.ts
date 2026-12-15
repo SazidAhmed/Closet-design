@@ -253,13 +253,35 @@ describe('ReviewPage Action Buttons Gating', () => {
     store.towers = [
       {
         id: 't1',
-        label: 'Shelves 1',
+        label: 'Double Hanging 1',
         doorMode: 'without_doors',
-        categoryCode: 'CAS',
+        categoryCode: 'CDH',
+        catalogId: 206,
         width: 24,
         height: 84,
-        depth: 15,
-        accessories: [],
+        depth: 18,
+        accessories: [{ type: 'rod', position: 'high', count: 1 }],
+      },
+    ]
+    store.catalogCategories = [
+      {
+        doorMode: 'without_doors',
+        categoryCode: 'CDH',
+        categoryName: 'Double Hanging',
+        catalogs: [
+          {
+            catalogId: 206,
+            code: 'CDH128418-459618',
+            minW: 12,
+            maxW: 45,
+            minD: 18,
+            maxD: 20,
+            minH: 84,
+            maxH: 96,
+            has_closet_rod: 1,
+            cabinets: [],
+          },
+        ],
       },
     ]
     store.roomComponents = {
@@ -379,34 +401,55 @@ describe('ReviewPage Action Buttons Gating', () => {
       },
     }
 
+    // Without custom parts, Closet Rod is still shown (because CDH has_closet_rod: 1), but hidden for CAS (has_closet_rod: 0)
     const withoutCustomParts = mount(MaterialSelectionForm, {
       ...stubOpts,
       props: {
         materials: {},
         roomComponents,
         customPartMaterials,
-        towers: [{ id: 't1', label: 'Shelves 1', doorMode: 'without_doors', categoryCode: 'CAS' }],
+        catalogCategories: [
+          {
+            doorMode: 'without_doors',
+            categoryCode: 'CAS',
+            catalogs: [{ catalogId: 205, code: 'CAS128415-459615', has_closet_rod: 0, cabinets: [] }],
+          },
+          {
+            doorMode: 'without_doors',
+            categoryCode: 'CDH',
+            catalogs: [{ catalogId: 206, code: 'CDH128418-459618', has_closet_rod: 1, cabinets: [] }],
+          },
+        ],
+        towers: [{ id: 't1', label: 'Shelves 1', doorMode: 'without_doors', categoryCode: 'CAS', catalogId: 205 }],
       },
     })
     expect(withoutCustomParts.text()).toContain('Box Material')
-    expect(withoutCustomParts.text()).toContain('Closet Rod')
+    expect(withoutCustomParts.text()).not.toContain('Closet Rod')
     expect(withoutCustomParts.text()).not.toContain('Custom Parts Material')
     expect(withoutCustomParts.text()).not.toContain('Custom Parts Material Color')
 
-    const withCustomParts = mount(MaterialSelectionForm, {
+    const withRodAndCustomParts = mount(MaterialSelectionForm, {
       ...stubOpts,
       props: {
         materials: {},
         roomComponents,
         customPartMaterials,
+        catalogCategories: [
+          {
+            doorMode: 'without_doors',
+            categoryCode: 'CDH',
+            catalogs: [{ catalogId: 206, code: 'CDH128418-459618', has_closet_rod: 1, cabinets: [] }],
+          },
+        ],
         towers: [
-          { id: 't1', label: 'Shelves 1', doorMode: 'without_doors', categoryCode: 'CAS' },
+          { id: 't1', label: 'Double Hanging 1', doorMode: 'without_doors', categoryCode: 'CDH', catalogId: 206 },
           { id: 'p1', label: 'Panel 1', partType: 'panel' },
         ],
       },
     })
-    expect(withCustomParts.text()).toContain('Custom Parts Material')
-    expect(withCustomParts.text()).toContain('Custom Parts Material Color')
+    expect(withRodAndCustomParts.text()).toContain('Closet Rod')
+    expect(withRodAndCustomParts.text()).toContain('Custom Parts Material')
+    expect(withRodAndCustomParts.text()).toContain('Custom Parts Material Color')
   })
 
   it('renders Glass Door Grain below Glass Door Color and auto-selects N/A or Vertical based on color has_grain', async () => {

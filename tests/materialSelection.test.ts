@@ -11,6 +11,7 @@ import {
   getDrawerValidationMessage,
   validateFormCompleteness,
   hasCabinetsWithDoors,
+  hasClosetRodCabinets,
   hasCustomParts,
   hasGlassDoorCabinets,
   hasDrawerCabinets,
@@ -167,6 +168,38 @@ describe('Material Selection Logic', () => {
       expect(hasCustomParts(glassOnly)).toBe(false)
       expect(hasCustomParts(withRegularAndDrawer)).toBe(true)
       expect(hasCustomParts([])).toBe(false)
+
+      const catalogsWithAndWithoutRod = [
+        {
+          doorMode: 'without_doors',
+          categoryCode: 'CAS',
+          catalogs: [{ catalogId: 205, code: 'CAS128415-459615', has_closet_rod: 0, cabinets: [] }],
+        },
+        {
+          doorMode: 'without_doors',
+          categoryCode: 'CDH',
+          catalogs: [{ catalogId: 206, code: 'CDH128418-459618', has_closet_rod: 1, cabinets: [] }],
+        },
+      ]
+      expect(
+        hasClosetRodCabinets(
+          [{ id: 't1', catalogId: 205, categoryCode: 'CAS', accessories: [] }],
+          catalogsWithAndWithoutRod,
+        ),
+      ).toBe(false)
+      expect(
+        hasClosetRodCabinets(
+          [{ id: 't2', catalogId: 206, categoryCode: 'CDH', accessories: [] }],
+          catalogsWithAndWithoutRod,
+        ),
+      ).toBe(true)
+      // Unplaced legacy placeholder with rod accessory is ignored
+      expect(
+        hasClosetRodCabinets(
+          [{ id: 'legacy', label: 'Tower 1', accessories: [{ type: 'rod', count: 1 }] }],
+          catalogsWithAndWithoutRod,
+        ),
+      ).toBe(false)
     })
 
     it('filters door types to Slab, Cava Shaker, and Mini Shaker only', () => {
@@ -293,9 +326,24 @@ describe('Material Selection Logic', () => {
       expect(staleCustomPatch.custom_part_material).toBeNull()
       expect(staleCustomPatch.custom_part_material_color).toBeNull()
       expect(staleCustomPatch.custom_part_grain).toBeNull()
+
+      // When no cabinet catalog has a closet rod, stale closet_rod_style is cleared
+      const staleRodPatch = computeHiddenMaterialDefaultsPatch(
+        { closet_rod_style: { id: 2, title: 'Matte Chrome' } },
+        [{ id: 't1', catalogId: 205, categoryCode: 'CAS', accessories: [] }],
+        roomComponents,
+        [
+          {
+            doorMode: 'without_doors',
+            categoryCode: 'CAS',
+            catalogs: [{ catalogId: 205, code: 'CAS128415-459615', has_closet_rod: 0, cabinets: [] }],
+          },
+        ],
+      )
+      expect(staleRodPatch.closet_rod_style).toBeNull()
     })
 
-    it('validates form completeness including closet rod and conditional glass doors / custom parts', () => {
+    it('validates form completeness including conditional closet rod, glass doors, and custom parts', () => {
       expect(validateFormCompleteness(null)).toBe(false)
 
       const incomplete = {
@@ -305,7 +353,7 @@ describe('Material Selection Logic', () => {
       }
       expect(validateFormCompleteness(incomplete)).toBe(false)
 
-      const validWithoutCustomParts = {
+      const validWithoutOptionalSections = {
         box_materials: { id: 1 },
         box_material_colors: null,
         door_types: { id: 1 },
@@ -314,16 +362,32 @@ describe('Material Selection Logic', () => {
         grains: { id: 1 },
         drawer_types: { id: 2 },
         drawer_materials: { id: 1 },
-        closet_rod_style: { id: 2, title: 'Matte Chrome' },
       }
-      expect(validateFormCompleteness(validWithoutCustomParts, [])).toBe(true)
+      expect(validateFormCompleteness(validWithoutOptionalSections, [])).toBe(true)
+
+      const rodCatalogs = [
+        {
+          doorMode: 'without_doors',
+          categoryCode: 'CDH',
+          catalogs: [{ catalogId: 206, code: 'CDH128418-459618', has_closet_rod: 1, cabinets: [] }],
+        },
+      ]
+      const rodTowers = [{ id: 'r1', catalogId: 206, categoryCode: 'CDH', accessories: [] }]
+      expect(validateFormCompleteness(validWithoutOptionalSections, rodTowers, rodCatalogs)).toBe(false)
+      expect(
+        validateFormCompleteness(
+          { ...validWithoutOptionalSections, closet_rod_style: { id: 2, title: 'Matte Chrome' } },
+          rodTowers,
+          rodCatalogs,
+        ),
+      ).toBe(true)
 
       const customPartTowers = [{ id: 'p1', partType: 'panel', width: 0.75, height: 84, depth: 15, accessories: [] }]
-      expect(validateFormCompleteness(validWithoutCustomParts, customPartTowers)).toBe(false)
+      expect(validateFormCompleteness(validWithoutOptionalSections, customPartTowers)).toBe(false)
       expect(
         validateFormCompleteness(
           {
-            ...validWithoutCustomParts,
+            ...validWithoutOptionalSections,
             custom_part_material: { id: 20, title: 'Luxe' },
             custom_part_material_color: { id: 500, title: 'Negro' },
           },
@@ -332,11 +396,11 @@ describe('Material Selection Logic', () => {
       ).toBe(true)
 
       const glassTowers = [{ id: 'g1', doorMode: 'with_doors', isGlassDoor: true, categoryCode: 'CAS', accessories: [] }]
-      expect(validateFormCompleteness(validWithoutCustomParts, glassTowers)).toBe(false)
+      expect(validateFormCompleteness(validWithoutOptionalSections, glassTowers)).toBe(false)
       expect(
         validateFormCompleteness(
           {
-            ...validWithoutCustomParts,
+            ...validWithoutOptionalSections,
             glass_door_materials: { id: 57 },
             glass_or_mirror: { id: 'glass', key: 'glass' },
             glass_mirror_type: { id: 'clear', key: 'clear' },

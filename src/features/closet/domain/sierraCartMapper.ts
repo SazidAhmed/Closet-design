@@ -20,7 +20,13 @@ export type ResolvedCatalogCabinet = {
   cabinet: ClosetCabinetEntry | null;
 };
 
-export function hasClosetRodInTower(tower: Tower): boolean {
+export function hasClosetRodInTower(
+  tower: Tower,
+  catalog?: { has_closet_rod?: number | boolean } | null,
+): boolean {
+  if (catalog && catalog.has_closet_rod !== undefined) {
+    return Boolean(Number(catalog.has_closet_rod));
+  }
   const code = String(tower?.categoryCode || '').toUpperCase();
   if (['CDH', 'CLH', 'CCH', 'CCL'].includes(code)) return true;
   return (
@@ -160,10 +166,11 @@ export function buildCabinetPricingRequest(params: {
   depth: number;
   hasLegs?: boolean;
   isBridge?: boolean;
+  catalog?: ClosetCatalogEntry | null;
 }): Record<string, any> {
-  const { tower, cabinetId, materials, width, height, depth, hasLegs, isBridge = false } = params;
+  const { tower, cabinetId, materials, width, height, depth, hasLegs, isBridge = false, catalog } = params;
   const useGlassDoor = !isBridge && tower.doorMode === 'with_doors' && Boolean(tower.isGlassDoor);
-  const useRod = !isBridge && hasClosetRodInTower(tower);
+  const useRod = !isBridge && hasClosetRodInTower(tower, catalog);
 
   const doorTypeId = useGlassDoor
     ? MATERIAL_IDS.GLASS_DOOR_TYPE_ID
@@ -287,7 +294,7 @@ export function buildSierraCabinetCartItem(params: {
   } = params;
 
   const useGlassDoor = !isBridge && tower.doorMode === 'with_doors' && Boolean(tower.isGlassDoor);
-  const useRod = !isBridge && hasClosetRodInTower(tower);
+  const useRod = !isBridge && hasClosetRodInTower(tower, catalog);
   const option = resolveCabinetOptionForTower(tower, isBridge);
 
   return {

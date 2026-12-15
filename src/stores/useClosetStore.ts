@@ -199,7 +199,7 @@ export const useClosetStore = defineStore('closet', {
         this.cabinet.thickness = 0.75
       }
 
-      const CACHE_KEY = 'closet-catalog-categories-cache-v6'
+      const CACHE_KEY = 'closet-catalog-categories-cache-v7'
 
       // 1. If already in Pinia memory state, ensure activeCategories is synced immediately
       if (this.catalogCategories.length > 0) {

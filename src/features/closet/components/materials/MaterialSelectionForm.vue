@@ -21,6 +21,7 @@ import {
   getFilteredGlassDoorMaterials,
   hasBoxMaterialColors,
   hasCabinetsWithDoors,
+  hasClosetRodCabinets,
   hasCustomParts,
   hasDrawerCabinets,
   hasGlassDoorCabinets,
@@ -36,10 +37,12 @@ const props = withDefaults(
     roomComponents: any;
     towers?: any[];
     customPartMaterials?: any[];
+    catalogCategories?: any[];
   }>(),
   {
     towers: () => [],
     customPartMaterials: () => [],
+    catalogCategories: () => [],
   }
 );
 
@@ -50,6 +53,7 @@ const emit = defineEmits<{
 const showDoorSection = computed(() => hasCabinetsWithDoors(props.towers));
 const showGlassDoorSection = computed(() => hasGlassDoorCabinets(props.towers));
 const showDrawerSection = computed(() => hasDrawerCabinets(props.towers));
+const showClosetRodSection = computed(() => hasClosetRodCabinets(props.towers, props.catalogCategories));
 const showCustomPartsSection = computed(() => hasCustomParts(props.towers));
 
 const filteredDoorTypes = computed(() => getFilteredDoorTypes(props.roomComponents?.door_types || []));
@@ -345,8 +349,9 @@ function handleCustomPartMaterialColorUpdate(color: any) {
       </div>
     </div>
 
-    <!-- 11. Closet Rod -->
+    <!-- 11. Closet Rod (only visible when at least one cabinet catalog has a closet rod) -->
     <SelectComponent
+      v-if="showClosetRodSection"
       :model-value="materials?.closet_rod_style"
       @update:model-value="(val) => update('closet_rod_style', val)"
       :options="roomComponents?.closet_rod_styles || []"

@@ -49,6 +49,74 @@ export function hasCustomParts(towers: any[]): boolean {
   return towers.some((t) => Boolean(t) && !isCabinetTower(t))
 }
 
+function isUnplacedPlaceholder(tower: any): boolean {
+  if (!tower) return true
+  return (
+    !tower.partType &&
+    !tower.wallId &&
+    !tower.catalogId &&
+    !tower.cabinetId &&
+    !tower.cabinetCode &&
+    !tower.categoryCode
+  )
+}
+
+function findCatalogForTower(tower: any, catalogCategories: any[] = []): any | null {
+  if (!tower || !Array.isArray(catalogCategories) || catalogCategories.length === 0) return null
+  const catalogId = Number(tower.catalogId ?? 0)
+  const catalogCode = String(tower.catalogCode || '').trim().toLowerCase()
+  const cabinetId = Number(tower.cabinetId ?? 0)
+  const cabinetCode = String(tower.cabinetCode || '').trim().toLowerCase()
+
+  for (const cat of catalogCategories) {
+    const pools = [
+      ...(cat?.catalogs || []),
+      ...(cat?.cornerLeftCatalogs || []),
+      ...(cat?.cornerRightCatalogs || []),
+    ]
+    for (const catalog of pools) {
+      if (catalogId && Number(catalog.catalogId ?? catalog.id) === catalogId) {
+        return catalog
+      }
+      if (catalogCode && String(catalog.code || '').trim().toLowerCase() === catalogCode) {
+        return catalog
+      }
+      if (
+        (cabinetId || cabinetCode) &&
+        Array.isArray(catalog.cabinets) &&
+        catalog.cabinets.some(
+          (c: any) =>
+            (cabinetId && Number(c.id) === cabinetId) ||
+            (cabinetCode && String(c.code || '').trim().toLowerCase() === cabinetCode),
+        )
+      ) {
+        return catalog
+      }
+    }
+  }
+  return null
+}
+
+export function hasClosetRodCabinets(towers: any[], catalogCategories: any[] = []): boolean {
+  if (!Array.isArray(towers)) return false
+  return towers.some((t) => {
+    if (!isCabinetTower(t) || isUnplacedPlaceholder(t)) return false
+    const matchedCatalog = findCatalogForTower(t, catalogCategories)
+    if (matchedCatalog && matchedCatalog.has_closet_rod !== undefined) {
+      return Boolean(Number(matchedCatalog.has_closet_rod))
+    }
+    if (t.has_closet_rod !== undefined) {
+      return Boolean(Number(t.has_closet_rod))
+    }
+    const code = String(t.categoryCode || '').toUpperCase()
+    if (['CDH', 'CLH', 'CCH', 'CCL'].includes(code)) return true
+    return (
+      Array.isArray(t.accessories) &&
+      t.accessories.some((a: any) => a.type === 'rod' && Number(a.count) > 0)
+    )
+  })
+}
+
 export function getFilteredDoorTypes(allDoorTypes: any[]): any[] {
   if (!Array.isArray(allDoorTypes)) return []
   return allDoorTypes.filter((dt: any) =>
@@ -266,6 +334,7 @@ export function computeHiddenMaterialDefaultsPatch(
   materials: any,
   towers: any[],
   roomComponents: any,
+  catalogCategories: any[] = [],
 ): Record<string, any> {
   if (!roomComponents) return {}
   const patch: Record<string, any> = {}
@@ -273,6 +342,7 @@ export function computeHiddenMaterialDefaultsPatch(
   const doorsVisible = hasCabinetsWithDoors(towers)
   const glassVisible = hasGlassDoorCabinets(towers)
   const drawersVisible = hasDrawerCabinets(towers)
+  const closetRodVisible = hasClosetRodCabinets(towers, catalogCategories)
   const customPartsVisible = hasCustomParts(towers)
 
   // 1. Door Type / Material / Color / Grain defaults when hidden
@@ -358,7 +428,12 @@ export function computeHiddenMaterialDefaultsPatch(
     patch._autoDrawerDefaults = false
   }
 
-  // 4. Custom Parts fields: clear when no custom parts exist in the room
+  // 4. Closet Rod field: clear when no cabinet catalog has a closet rod
+  if (!closetRodVisible) {
+    if (materials?.closet_rod_style) patch.closet_rod_style = null
+  }
+
+  // 5. Custom Parts fields: clear when no custom parts exist in the room
   if (!customPartsVisible) {
     if (materials?.custom_part_material) patch.custom_part_material = null
     if (materials?.custom_part_material_color) patch.custom_part_material_color = null
@@ -368,7 +443,11 @@ export function computeHiddenMaterialDefaultsPatch(
   return patch
 }
 
-export function validateFormCompleteness(materials: any, towers: any[] = []): boolean {
+export function validateFormCompleteness(
+  materials: any,
+  towers: any[] = [],
+  catalogCategories: any[] = [],
+): boolean {
   if (!materials) return false
 
   const boxMaterial = materials.box_materials
@@ -417,9 +496,11 @@ export function validateFormCompleteness(materials: any, towers: any[] = []): bo
     }
   }
 
-  // Closet Rod is required
-  if (!materials.closet_rod_style) {
-    return false
+  // Closet Rod is required only when at least one cabinet catalog has a closet rod
+  if (hasClosetRodCabinets(towers, catalogCategories)) {
+    if (!materials.closet_rod_style) {
+      return false
+    }
   }
 
   // Custom Parts Material & Color are required only when custom parts exist
