@@ -516,4 +516,149 @@ describe('ReviewPage Action Buttons Gating', () => {
     expect(naGrain.exists()).toBe(true)
     expect(naGrain.text()).toContain('Glass Door Grain: N/A')
   })
+
+  it('caps oversized custom parts at max size and sets qty to 2 in Closet Details report, PDF, and form notice', async () => {
+    const customPartMaterials = [
+      {
+        id: 21,
+        material_id: 21,
+        part_id: 1,
+        title: 'Shinoki',
+        vertical_grain: 1,
+        vert_max_w: 48,
+        vert_max_h: 96,
+        vert_max_d: null,
+        material_colors: [{ id: 602, color: 'Cinnamon Triba', has_grain: 1 }],
+      },
+    ]
+
+    const materials = {
+      box_materials: { id: 1, title: 'White Plywood' },
+      custom_part_material: { id: 21, material_id: 21, title: 'Shinoki' },
+      custom_part_material_color: { id: 602, color: 'Cinnamon Triba', has_grain: 1 },
+      custom_part_grain: { id: 'vertical', title: 'Vertical', value: 'vertical' },
+    }
+
+    const report = buildClosetDetailsReport({
+      closetName: 'Oversize Test Closet',
+      orderId: 'ord-oversize',
+      towers: [
+        {
+          id: 'p_over',
+          label: 'Panel 1',
+          partType: 'panel',
+          width: 0.75,
+          height: 108, // exceeds vert_max_h: 96
+          depth: 23,
+          accessories: [],
+        } as Tower,
+      ],
+      materials,
+      customParts: [{ id: 1, title: 'Panel' }],
+      customPartMaterials,
+      generatedAt: 'Dec 15, 2026',
+    })
+
+    expect(report.customParts).toHaveLength(1)
+    expect(report.customParts[0]?.quantity).toBe(2)
+    expect(report.customParts[0]?.code).toBe('Panel')
+    expect(report.customParts[0]?.description).toContain('W: 0.75", H: 96", D: 23"')
+
+    const doc = createClosetDetailsPdfDocument(report)
+    expect(doc.output('datauristring')).toContain('data:application/pdf')
+
+    const { default: MaterialSelectionForm } = await import(
+      '../src/features/closet/components/materials/MaterialSelectionForm.vue'
+    )
+    const formWrapper = mount(MaterialSelectionForm, {
+      global: {
+        stubs: {
+          HierarchicalMaterialSelector: true,
+          SelectComponent: true,
+          GlassMirrorTypeSelector: true,
+          MultiLevelSelectComponent: true,
+          ReadOnlyGrainField: true,
+        },
+      },
+      props: {
+        towers: [{ id: 'p_over', label: 'Panel 1', partType: 'panel', width: 0.75, height: 108, depth: 23 }],
+        roomComponents: { box_materials: [{ id: 1, title: 'White Plywood' }] },
+        customParts: [{ id: 1, title: 'Panel' }],
+        customPartMaterials,
+        materials,
+      },
+    })
+    expect(formWrapper.text()).toContain('Max part size restriction applied:')
+    expect(formWrapper.text()).toContain('Qty: 2')
+  })
+
+  it('restricts custom part height to max size in BuildCloset UI and sets the input to max size', async () => {
+    const { default: BuildCloset } = await import('../src/features/closet/views/BuildCloset.vue')
+    const { useClosetStore } = await import('../src/stores/useClosetStore')
+    const { useSelectionStore } = await import('../src/stores/useSelectionStore')
+    const { useRoomStore } = await import('../src/stores/useRoomStore')
+
+    const store = useClosetStore()
+    const selection = useSelectionStore()
+    const room = useRoomStore()
+    room.height = 120
+    store.customParts = [{ id: 1, title: 'Panel', has_width: 1, has_height: 1, has_depth: 0 }]
+    store.customPartMaterials = [
+      {
+        id: 29,
+        material_id: 29,
+        part_id: 1,
+        title: 'Finsa',
+        vertical_grain: 1,
+        no_grain_max_w: 48,
+        no_grain_max_h: 96,
+        no_grain_max_d: null,
+      },
+    ]
+    store.towers = [
+      {
+        id: 'p7',
+        label: 'Panel 7',
+        partType: 'panel',
+        width: 1,
+        height: 84,
+        depth: 15,
+        accessories: [],
+      },
+    ]
+    selection.selectTower('p7')
+
+    vi.spyOn(store, 'loadCatalogs').mockResolvedValue()
+    vi.spyOn(store, 'loadCustomParts').mockResolvedValue()
+    vi.spyOn(store, 'loadCustomPartMaterials').mockResolvedValue(store.customPartMaterials)
+    vi.spyOn(store, 'loadCustomPartMaterialsForTowers').mockResolvedValue({})
+
+    const wrapper = mount(BuildCloset, {
+      global: {
+        stubs: {
+          TopToolbar: true,
+          OpenDesignModal: true,
+          FooterBar: true,
+          RoomPlanPreview: true,
+          FloorPlan: true,
+        },
+      },
+    })
+    await wrapper.vm.$nextTick()
+
+    const heightInput = wrapper
+      .findAll('.dimension-control')
+      .find((c) => c.text().includes('Height'))!
+      .find('input.number-input')
+
+    expect(wrapper.text()).toContain('(Max: 96")')
+    await heightInput.setValue('100')
+    await heightInput.trigger('change')
+    await wrapper.vm.$nextTick()
+
+    const updatedPanel = store.towers.find((t) => t.id === 'p7')!
+    expect(updatedPanel.height).toBe(96)
+    expect(updatedPanel.requestedHeight).toBe(100)
+    expect((heightInput.element as HTMLInputElement).value).toBe('96.0000')
+  })
 })

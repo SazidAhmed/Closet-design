@@ -5,6 +5,7 @@ import {
   hasDrawerCabinets,
   hasGlassDoorCabinets,
   isCabinetTower,
+  resolveCustomPartSizeConstraint,
 } from '../../../composables/useMaterialHelpers';
 import type { ClosetCabinetEntry, ClosetCatalogCategory } from './closetCatalogs';
 import { isUnplacedPlaceholderTower } from './sierraCartMapper';
@@ -74,17 +75,18 @@ function findCabinetInCatalogs(
   return undefined;
 }
 
-function groupRows(rows: Array<{ code: string; description: string }>): ClosetDetailsItemRow[] {
+function groupRows(rows: Array<{ code: string; description: string; quantity?: number }>): ClosetDetailsItemRow[] {
   const grouped = new Map<string, ClosetDetailsItemRow>();
 
   for (const row of rows) {
+    const addQty = row.quantity ?? 1;
     const key = `${row.code}||${row.description}`;
     const existing = grouped.get(key);
     if (existing) {
-      existing.quantity += 1;
+      existing.quantity += addQty;
     } else {
       grouped.set(key, {
-        quantity: 1,
+        quantity: addQty,
         code: row.code,
         description: row.description,
       });
@@ -179,6 +181,8 @@ export function buildClosetDetailsReport(params: {
   materials: any;
   catalogCategories?: ClosetCatalogCategory[];
   customParts?: any[];
+  customPartMaterials?: any[];
+  customPartMaterialsByPartId?: Record<number, any[]>;
   generatedAt?: string;
 }): ClosetDetailsReport {
   const rawTowers = Array.isArray(params.towers) ? params.towers : [];
@@ -192,7 +196,7 @@ export function buildClosetDetailsReport(params: {
   }
 
   const rawCabinets: Array<{ code: string; description: string }> = [];
-  const rawCustomParts: Array<{ code: string; description: string }> = [];
+  const rawCustomParts: Array<{ code: string; description: string; quantity?: number }> = [];
 
   for (const tower of towers) {
     if (isCabinetTower(tower)) {
@@ -247,8 +251,16 @@ export function buildClosetDetailsReport(params: {
       );
       const code = String(matchedPart?.title || partTypeRaw);
 
+      const sizeRes = resolveCustomPartSizeConstraint({
+        tower,
+        partDef: matchedPart,
+        materials: params.materials,
+        customPartMaterials: params.customPartMaterials,
+        customPartMaterialsByPartId: params.customPartMaterialsByPartId,
+      });
+
       const descParts: string[] = [];
-      const dims = formatDimensions(tower.width, tower.height, tower.depth);
+      const dims = formatDimensions(sizeRes.width, sizeRes.height, sizeRes.depth);
       if (dims) descParts.push(dims);
 
       if (tower.orientation) {
@@ -272,6 +284,7 @@ export function buildClosetDetailsReport(params: {
       rawCustomParts.push({
         code,
         description: descParts.join(' | ') || code,
+        quantity: sizeRes.quantity,
       });
     }
   }

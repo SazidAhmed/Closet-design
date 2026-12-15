@@ -358,10 +358,11 @@ export function buildSierraCustomPartCartItem(params: {
   materials: any;
   pricingResponse: any;
   price: number;
+  quantity?: number;
   orderId: string;
   roomId: string;
 }): Record<string, any> {
-  const { tower, partDef, materials, pricingResponse, price, orderId, roomId } = params;
+  const { tower, partDef, materials, pricingResponse, price, quantity = 1, orderId, roomId } = params;
   const partMat = materials?.custom_part_material;
   const partColor = materials?.custom_part_material_color;
   const partGrain = materials?.custom_part_grain;
@@ -407,8 +408,8 @@ export function buildSierraCustomPartCartItem(params: {
       depth: partPrices.d ?? tower.depth,
     },
     price,
-    quantity: 1,
-    lineSubtotal: price,
+    quantity,
+    lineSubtotal: Math.round(price * quantity * 100) / 100,
     pricing: partPrices || null,
     multiplier: 1,
     note: tower.orientation ? `Orientation: ${tower.orientation}` : '',

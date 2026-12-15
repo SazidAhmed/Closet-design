@@ -29,6 +29,11 @@ import {
   isBlindCornerCabinet,
 } from "../domain/types/tower";
 import { snapTo16th, parseFractionInput } from "../domain/snapUtils";
+import {
+  getCustomPartDefaultMaxLimits,
+  getCustomPartMaxLimits,
+  isCabinetTower,
+} from "../../../composables/useMaterialHelpers";
 import { Plus, Trash2 } from "lucide-vue-next";
 
 const appStore = useAppStore();
@@ -140,6 +145,30 @@ const selectedTowerLimits = computed<ClosetCatalogLimits | null>(() => {
     minD: catalog.minD, // Not strictly true for category, but safe for display limits of current catalog
     maxD: catalog.maxD,
   };
+});
+
+const selectedTowerCustomPartLimits = computed(() => {
+  const tower = selectedTower.value;
+  if (!tower || isCabinetTower(tower)) return null;
+  const partTypeRaw = String(tower.partType || tower.label || "").trim().toLowerCase();
+  const matchedPart = (closet.customParts || []).find(
+    (p: any) => String(p?.title || "").trim().toLowerCase() === partTypeRaw,
+  );
+  if (closet.materials?.custom_part_material) {
+    return getCustomPartMaxLimits({
+      partType: tower.partType,
+      partDef: matchedPart,
+      materials: closet.materials,
+      customPartMaterials: closet.customPartMaterials,
+      customPartMaterialsByPartId: closet.customPartMaterialsByPartId,
+    });
+  }
+  return getCustomPartDefaultMaxLimits({
+    partType: tower.partType,
+    partDef: matchedPart,
+    customPartMaterials: closet.customPartMaterials,
+    customPartMaterialsByPartId: closet.customPartMaterialsByPartId,
+  });
 });
 
 /**
@@ -683,7 +712,12 @@ onMounted(async () => {
   appStore.setStep("design");
 
   await closet.loadCatalogs(true);
-  await closet.loadCustomParts();
+  await Promise.all([
+    closet.loadCustomParts(),
+    closet.loadCustomPartMaterials?.(),
+  ]);
+  await closet.loadCustomPartMaterialsForTowers?.();
+  enforceCustomPartMaxLimits();
 
   if (closet.towers.length === 0 && closet.currentCloset) {
     const saved = closet.currentCloset.shelves || closet.currentCloset.towers;
@@ -700,6 +734,55 @@ onMounted(async () => {
   // This can happen when positions were saved before wall-thickness margins were enforced.
   sanitizeAllTowerPositions();
 });
+
+function enforceCustomPartMaxLimits() {
+  for (const tower of closet.towers) {
+    if (!tower || isCabinetTower(tower)) continue;
+    const partTypeRaw = String(tower.partType || tower.label || "").trim().toLowerCase();
+    const matchedPart = (closet.customParts || []).find(
+      (p: any) => String(p?.title || "").trim().toLowerCase() === partTypeRaw,
+    );
+    const limits = closet.materials?.custom_part_material
+      ? getCustomPartMaxLimits({
+          partType: tower.partType,
+          partDef: matchedPart,
+          materials: closet.materials,
+          customPartMaterials: closet.customPartMaterials,
+          customPartMaterialsByPartId: closet.customPartMaterialsByPartId,
+        })
+      : getCustomPartDefaultMaxLimits({
+          partType: tower.partType,
+          partDef: matchedPart,
+          customPartMaterials: closet.customPartMaterials,
+          customPartMaterialsByPartId: closet.customPartMaterialsByPartId,
+        });
+
+    const patch: Record<string, any> = {};
+    if (limits.maxWidth !== null && Number(tower.width || 0) > limits.maxWidth) {
+      patch.requestedWidth = Math.max(Number(tower.requestedWidth || 0), Number(tower.width));
+      patch.width = limits.maxWidth;
+    }
+    if (limits.maxHeight !== null && Number(tower.height || 0) > limits.maxHeight) {
+      patch.requestedHeight = Math.max(Number(tower.requestedHeight || 0), Number(tower.height));
+      patch.height = limits.maxHeight;
+    }
+    if (limits.maxDepth !== null && Number(tower.depth || 0) > limits.maxDepth) {
+      patch.requestedDepth = Math.max(Number(tower.requestedDepth || 0), Number(tower.depth));
+      patch.depth = limits.maxDepth;
+    }
+    if (Object.keys(patch).length > 0) {
+      closet.updateTower(tower.id, patch);
+    }
+  }
+}
+
+watch(
+  () => closet.towers.length,
+  async () => {
+    await closet.loadCustomPartMaterialsForTowers?.();
+    enforceCustomPartMaxLimits();
+  },
+);
 
 /**
  * For every tower on a wall, clamp its positionAlongWall so the tower stays
@@ -1302,9 +1385,24 @@ function onDimensionInput(
   }
   const value = snapTo16th(rawValue);
 
+  const customPartLimits = !isCabinetTower(tower)
+    ? selectedTowerCustomPartLimits.value
+    : null;
+
   if (dimension === "width") {
     const wall = selectedTowerWall.value;
     let finalValue = value;
+    let nextRequestedWidth = tower.requestedWidth;
+    if (customPartLimits?.maxWidth !== null && customPartLimits?.maxWidth !== undefined) {
+      if (finalValue > customPartLimits.maxWidth) {
+        nextRequestedWidth = finalValue;
+        finalValue = customPartLimits.maxWidth;
+      } else if (finalValue < customPartLimits.maxWidth || Number(tower.width) !== customPartLimits.maxWidth) {
+        nextRequestedWidth = undefined;
+      }
+    } else {
+      nextRequestedWidth = undefined;
+    }
     const c = clearances.value;
     if (c && wall) {
       const maxAvailableWidthIn = c.maxAllowedRight - c.minAllowedLeft;
@@ -1328,6 +1426,7 @@ function onDimensionInput(
 
       closet.updateTower(tower.id, {
         positionAlongWall: clampedCenterIn / wall.length,
+        requestedWidth: nextRequestedWidth,
       });
 
       if (tower.blindWidth && tower.blindWidth >= finalValue) {
@@ -1337,9 +1436,27 @@ function onDimensionInput(
       }
     } else {
       closet.setTowerWidth(tower.id, finalValue, wall?.length);
+      if (!isCabinetTower(tower)) {
+        closet.updateTower(tower.id, { requestedWidth: nextRequestedWidth });
+      }
     }
   } else if (dimension === "depth") {
-    closet.setTowerDepth(tower.id, value);
+    let finalDepth = value;
+    let nextRequestedDepth = tower.requestedDepth;
+    if (customPartLimits?.maxDepth !== null && customPartLimits?.maxDepth !== undefined) {
+      if (finalDepth > customPartLimits.maxDepth) {
+        nextRequestedDepth = finalDepth;
+        finalDepth = customPartLimits.maxDepth;
+      } else if (finalDepth < customPartLimits.maxDepth || Number(tower.depth) !== customPartLimits.maxDepth) {
+        nextRequestedDepth = undefined;
+      }
+    } else {
+      nextRequestedDepth = undefined;
+    }
+    closet.setTowerDepth(tower.id, finalDepth);
+    if (!isCabinetTower(tower)) {
+      closet.updateTower(tower.id, { requestedDepth: nextRequestedDepth });
+    }
   } else if (dimension === "outset") {
     closet.setTowerOutset(tower.id, value);
   } else if (dimension === "elevation") {
@@ -1350,7 +1467,22 @@ function onDimensionInput(
   } else if (dimension === "doorHeight") {
     closet.setTowerDoorHeight(tower.id, value);
   } else {
-    closet.setTowerHeight(tower.id, Math.min(value, maxHeightIn.value));
+    let finalHeight = Math.min(value, maxHeightIn.value);
+    let nextRequestedHeight = tower.requestedHeight;
+    if (customPartLimits?.maxHeight !== null && customPartLimits?.maxHeight !== undefined) {
+      if (finalHeight > customPartLimits.maxHeight) {
+        nextRequestedHeight = finalHeight;
+        finalHeight = customPartLimits.maxHeight;
+      } else if (finalHeight < customPartLimits.maxHeight || Number(tower.height) !== customPartLimits.maxHeight) {
+        nextRequestedHeight = undefined;
+      }
+    } else {
+      nextRequestedHeight = undefined;
+    }
+    closet.setTowerHeight(tower.id, finalHeight);
+    if (!isCabinetTower(tower)) {
+      closet.updateTower(tower.id, { requestedHeight: nextRequestedHeight });
+    }
   }
 
   const currentTower = selectedTower.value;
@@ -1993,7 +2125,12 @@ function closeElevationView() {
 
           <div class="dimension-control">
             <div class="dimension-head">
-              <label>Width</label>
+              <label>
+                Width
+                <template v-if="selectedTowerCustomPartLimits?.maxWidth != null && selectedTower.partType !== 'panel'">
+                  (Max: {{ selectedTowerCustomPartLimits.maxWidth }}&quot;)
+                </template>
+              </label>
               <span>{{ truncTo4(selectedTower.width) }}"</span>
             </div>
             <input
@@ -2011,7 +2148,12 @@ function closeElevationView() {
 
           <div class="dimension-control">
             <div class="dimension-head">
-              <label>Height</label>
+              <label>
+                Height
+                <template v-if="selectedTowerCustomPartLimits?.maxHeight != null">
+                  (Max: {{ selectedTowerCustomPartLimits.maxHeight }}&quot;)
+                </template>
+              </label>
               <span>{{ truncTo4(selectedTower.height) }}"</span>
             </div>
             <input
@@ -2029,7 +2171,12 @@ function closeElevationView() {
 
           <div class="dimension-control">
             <div class="dimension-head">
-              <label>{{ showBridgeSection ? "Main Depth" : "Depth" }}</label>
+              <label>
+                {{ showBridgeSection ? "Main Depth" : "Depth" }}
+                <template v-if="selectedTowerCustomPartLimits?.maxDepth != null && selectedTower.partType !== 'filler' && selectedTower.partType?.toLowerCase() !== 'toe kick'">
+                  (Max: {{ selectedTowerCustomPartLimits.maxDepth }}&quot;)
+                </template>
+              </label>
               <span>{{ truncTo4(selectedTower.depth) }}"</span>
             </div>
             <input

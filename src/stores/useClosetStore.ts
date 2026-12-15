@@ -46,6 +46,7 @@ type ClosetStoreState = ClosetStateV2 & {
   customParts: any[]
   /** Custom part materials & colors from the database */
   customPartMaterials: any[]
+  customPartMaterialsByPartId: Record<number, any[]>
   customPartMaterialsLoading: boolean
   _customPartMaterialsPromise: Promise<any[]> | null
   /** Room components (materials, finishes, door types, grains, colors, drawers) */
@@ -155,6 +156,7 @@ export const useClosetStore = defineStore('closet', {
       catalogCategories: [],
       customParts: [],
       customPartMaterials: [],
+      customPartMaterialsByPartId: {},
       customPartMaterialsLoading: false,
       _customPartMaterialsPromise: null,
       catalogsLoading: false,
@@ -357,7 +359,7 @@ export const useClosetStore = defineStore('closet', {
     },
 
     async loadCustomPartMaterials(forceRefresh = false): Promise<any[]> {
-      const CACHE_KEY = 'closet-custom-part-materials-cache-v1'
+      const CACHE_KEY = 'closet-custom-part-materials-cache-v2'
 
       if (this.customPartMaterials.length > 0 && !forceRefresh) {
         return this.customPartMaterials
@@ -370,6 +372,14 @@ export const useClosetStore = defineStore('closet', {
             const parsed = JSON.parse(cachedRaw)
             if (Array.isArray(parsed) && parsed.length > 0) {
               this.customPartMaterials = parsed
+              const panelPart = this.customParts?.find(
+                (p: any) => String(p?.title || '').trim().toLowerCase() === 'panel',
+              )
+              const panelId = Number(panelPart?.id || parsed[0]?.part_id || 1)
+              this.customPartMaterialsByPartId = {
+                ...this.customPartMaterialsByPartId,
+                [panelId]: parsed,
+              }
               return parsed
             }
           }
@@ -393,6 +403,10 @@ export const useClosetStore = defineStore('closet', {
           const list = await ClosetService.getCustomPartMaterials(partId)
           if (Array.isArray(list) && list.length > 0) {
             this.customPartMaterials = list
+            this.customPartMaterialsByPartId = {
+              ...this.customPartMaterialsByPartId,
+              [partId]: list,
+            }
             try {
               localStorage.setItem(CACHE_KEY, JSON.stringify(list))
             } catch (e) {}
@@ -408,6 +422,62 @@ export const useClosetStore = defineStore('closet', {
       })()
 
       return this._customPartMaterialsPromise
+    },
+
+    async loadCustomPartMaterialsForTowers(forceRefresh = false): Promise<Record<number, any[]>> {
+      const partIds = new Set<number>()
+      for (const tower of this.towers || []) {
+        if (!tower?.partType || String(tower.partType).toLowerCase() === 'cabinet') continue
+        const partTypeRaw = String(tower.partType || tower.label || '').trim().toLowerCase()
+        const matched = (this.customParts || []).find(
+          (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw,
+        )
+        const pid = Number(matched?.id || 0)
+        if (pid > 0) partIds.add(pid)
+      }
+
+      if (partIds.size === 0) return this.customPartMaterialsByPartId
+
+      const { default: ClosetService } = await import('../services/ClosetService')
+      await Promise.all(
+        Array.from(partIds).map(async (partId) => {
+          if (!forceRefresh && Array.isArray(this.customPartMaterialsByPartId[partId]) && this.customPartMaterialsByPartId[partId].length > 0) {
+            return
+          }
+          const cacheKey = `closet-custom-part-materials-cache-v2-${partId}`
+          if (!forceRefresh) {
+            try {
+              const cachedRaw = localStorage.getItem(cacheKey)
+              if (cachedRaw) {
+                const parsed = JSON.parse(cachedRaw)
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                  this.customPartMaterialsByPartId = {
+                    ...this.customPartMaterialsByPartId,
+                    [partId]: parsed,
+                  }
+                  return
+                }
+              }
+            } catch (e) {}
+          }
+          try {
+            const list = await ClosetService.getCustomPartMaterials(partId)
+            if (Array.isArray(list) && list.length > 0) {
+              this.customPartMaterialsByPartId = {
+                ...this.customPartMaterialsByPartId,
+                [partId]: list,
+              }
+              try {
+                localStorage.setItem(cacheKey, JSON.stringify(list))
+              } catch (e) {}
+            }
+          } catch (e) {
+            console.warn(`[useClosetStore] Failed to load customPartMaterials for part ${partId}:`, e)
+          }
+        }),
+      )
+
+      return this.customPartMaterialsByPartId
     },
 
     // ── Closet type ───────────────────────────────────────────────────────

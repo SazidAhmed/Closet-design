@@ -413,4 +413,61 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     expect(savedPayload?.orders[result.orderId]?.name).toBe('Guest Order')
     expect(savedPayload?.orders[result.orderId]?.rooms[result.roomId]?.name).toBe('Guest Closet')
   })
+
+  it('caps oversized custom parts at max size and sends quantity 2 to Sierra cart', async () => {
+    const customPartMaterials = [
+      {
+        id: 21,
+        material_id: 21,
+        part_id: 1,
+        title: 'Zenit',
+        vertical_grain: 0,
+        no_grain_max_w: 48,
+        no_grain_max_h: 96,
+        no_grain_max_d: null,
+      },
+    ]
+
+    const partPriceSpy = vi
+      .spyOn(ClosetService, 'getCustomPartPrice')
+      .mockResolvedValueOnce({
+        part_prices: { final_price: 100, parts_title: 'Panel', material_title: 'Zenit', part_material_color: 'Albero SM (NEW)', w: 0.75, h: 96, d: 23 },
+      })
+
+    vi.spyOn(ClosetService, 'getCartSnapshot').mockResolvedValue({
+      cart: [],
+      orders: {},
+      currentOrderId: null,
+    })
+    const saveCartSpy = vi.spyOn(ClosetService, 'saveCartSnapshot').mockResolvedValue({ success: true })
+
+    const result = await sendClosetToCart({
+      closetId: 'closet-over',
+      orderName: 'Oversize Order',
+      roomName: 'Oversize Closet',
+      closetName: 'Oversize Order',
+      towers: [
+        {
+          id: 'p_over',
+          label: 'Panel 1',
+          partType: 'panel',
+          width: 0.75,
+          height: 112,
+          depth: 23,
+          accessories: [],
+        } as Tower,
+      ],
+      materials: sampleMaterials,
+      catalogCategories: [],
+      customParts: [{ id: 1, title: 'Panel', has_width: 1, has_height: 1, has_depth: 1 }],
+      customPartMaterials,
+    })
+
+    expect(partPriceSpy).toHaveBeenCalledWith(expect.objectContaining({ height: '96' }))
+    expect(result.totalPrice).toBe(200)
+    const savedCartItem = saveCartSpy.mock.calls[0]?.[0]?.cart?.[0]
+    expect(savedCartItem?.quantity).toBe(2)
+    expect(savedCartItem?.lineSubtotal).toBe(200)
+    expect(savedCartItem?.dimensions?.height).toBe('96.0000')
+  })
 })

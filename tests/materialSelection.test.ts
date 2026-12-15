@@ -21,6 +21,8 @@ import {
   getFilteredGlassDoorMaterials,
   getFilteredCustomPartMaterials,
   resolveAutoCustomPartGrain,
+  resolveCustomPartSizeConstraint,
+  getCustomPartDefaultMaxLimits,
   computeHiddenMaterialDefaultsPatch,
 } from '../src/composables/useMaterialHelpers'
 import { MATERIAL_IDS, GRAIN_IDS, GRAIN_FLAGS } from '../src/features/closet/domain/materials/materialConstants'
@@ -409,6 +411,127 @@ describe('Material Selection Logic', () => {
           glassTowers,
         ),
       ).toBe(true)
+    })
+
+    it('applies API max size restriction for custom parts and sets quantity to 2 when oversized', () => {
+      const partMaterials = [
+        {
+          id: 21,
+          material_id: 21,
+          part_id: 1,
+          title: 'Finsa',
+          vertical_grain: 1,
+          no_grain_max_w: 48,
+          no_grain_max_h: 96,
+          no_grain_max_d: null,
+          vert_max_w: 48,
+          vert_max_h: 96,
+          vert_max_d: null,
+        },
+      ]
+
+      const materialsNA = {
+        custom_part_material: { id: 21, material_id: 21, title: 'Finsa' },
+        custom_part_material_color: { id: 601, color: 'Biscuit 36W', has_grain: 0 },
+        custom_part_grain: { id: 'na', title: 'N/A', value: 'na' },
+      }
+
+      // Within max size -> keeps original dimensions & qty 1
+      const withinLimit = resolveCustomPartSizeConstraint({
+        tower: { id: 'p1', partType: 'panel', width: 0.75, height: 84, depth: 23 },
+        partDef: { id: 1, title: 'Panel' },
+        materials: materialsNA,
+        customPartMaterials: partMaterials,
+      })
+      expect(withinLimit.isOversized).toBe(false)
+      expect(withinLimit.quantity).toBe(1)
+      expect(withinLimit.height).toBe(84)
+      expect(withinLimit.depth).toBe(23)
+
+      // Oversized height (108 > 96) -> capped to 96 and qty 2
+      const oversizedHeight = resolveCustomPartSizeConstraint({
+        tower: { id: 'p2', partType: 'panel', width: 0.75, height: 108, depth: 23 },
+        partDef: { id: 1, title: 'Panel' },
+        materials: materialsNA,
+        customPartMaterials: partMaterials,
+      })
+      expect(oversizedHeight.isOversized).toBe(true)
+      expect(oversizedHeight.quantity).toBe(2)
+      expect(oversizedHeight.width).toBe(0.75)
+      expect(oversizedHeight.height).toBe(96)
+      expect(oversizedHeight.depth).toBe(23)
+
+      // Oversized panel depth (60 > max_w 48) -> capped to 48 and qty 2
+      const oversizedPanelDepth = resolveCustomPartSizeConstraint({
+        tower: { id: 'p3', partType: 'panel', width: 0.75, height: 84, depth: 60 },
+        partDef: { id: 1, title: 'Panel' },
+        materials: materialsNA,
+        customPartMaterials: partMaterials,
+      })
+      expect(oversizedPanelDepth.isOversized).toBe(true)
+      expect(oversizedPanelDepth.quantity).toBe(2)
+      expect(oversizedPanelDepth.depth).toBe(48)
+
+      // Toe Kick oversized horizontal length (width 110 > vert_max_h 96) -> capped to 96 and qty 2
+      const toeKickMaterials = [
+        {
+          id: 21,
+          material_id: 21,
+          part_id: 3,
+          title: 'Shinoki',
+          vertical_grain: 1,
+          vert_max_w: 10,
+          vert_max_h: 96,
+          vert_max_d: null,
+        },
+      ]
+      const oversizedToeKick = resolveCustomPartSizeConstraint({
+        tower: { id: 'tk1', partType: 'toe kick', width: 110, height: 4.5, depth: 0.75 },
+        partDef: { id: 3, title: 'Toe Kick' },
+        materials: {
+          custom_part_material: { id: 21, material_id: 21, title: 'Shinoki' },
+          custom_part_material_color: { id: 602, color: 'Cinnamon Triba', has_grain: 1 },
+          custom_part_grain: { id: 'vertical', title: 'Vertical', value: 'vertical' },
+        },
+        customPartMaterialsByPartId: { 3: toeKickMaterials },
+      })
+      expect(oversizedToeKick.isOversized).toBe(true)
+      expect(oversizedToeKick.quantity).toBe(2)
+      expect(oversizedToeKick.width).toBe(96)
+      expect(oversizedToeKick.height).toBe(4.5)
+
+      // Default max limits across allowed materials (e.g., in BuildCloset before material selection)
+      const mixedMaterials = [
+        ...partMaterials,
+        {
+          id: 1,
+          material_id: 1,
+          part_id: 1,
+          title: 'Shinoki',
+          vertical_grain: 1,
+          no_grain_max_w: 48,
+          no_grain_max_h: 107,
+          no_grain_max_d: null,
+        },
+      ]
+      const defaultPanelLimits = getCustomPartDefaultMaxLimits({
+        partType: 'panel',
+        partDef: { id: 1, title: 'Panel' },
+        customPartMaterials: mixedMaterials,
+      })
+      expect(defaultPanelLimits.maxHeight).toBe(96)
+      expect(defaultPanelLimits.maxDepth).toBe(48)
+
+      // When BuildCloset clamps height to 96 and records requestedHeight: 100, PDF resolves qty 2 at max 96
+      const clampedInBuild = resolveCustomPartSizeConstraint({
+        tower: { id: 'p4', partType: 'panel', width: 1, height: 96, depth: 15, requestedHeight: 100 },
+        partDef: { id: 1, title: 'Panel' },
+        materials: materialsNA,
+        customPartMaterials: partMaterials,
+      })
+      expect(clampedInBuild.isOversized).toBe(true)
+      expect(clampedInBuild.quantity).toBe(2)
+      expect(clampedInBuild.height).toBe(96)
     })
   })
 })

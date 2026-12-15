@@ -11,6 +11,7 @@ import {
   allowsBothGlassAndMirror,
   areDrawerPrerequisitesMet,
   getCustomPartMaterialColors,
+  getCustomPartMaxLimits,
   getDrawerValidationMessage,
   getFilteredBoxMaterialColors,
   getFilteredCustomPartMaterials,
@@ -25,9 +26,11 @@ import {
   hasCustomParts,
   hasDrawerCabinets,
   hasGlassDoorCabinets,
+  isCabinetTower,
   isDrawerTypeValid,
   resolveAutoCustomPartGrain,
   resolveAutoDoorGrain,
+  resolveCustomPartSizeConstraint,
 } from '@/composables/useMaterialHelpers';
 import { UI_CONSTANTS, VALIDATION_MESSAGES } from '../../domain/materials/materialConstants';
 
@@ -37,11 +40,15 @@ const props = withDefaults(
     roomComponents: any;
     towers?: any[];
     customPartMaterials?: any[];
+    customPartMaterialsByPartId?: Record<number, any[]>;
+    customParts?: any[];
     catalogCategories?: any[];
   }>(),
   {
     towers: () => [],
     customPartMaterials: () => [],
+    customPartMaterialsByPartId: () => ({}),
+    customParts: () => [],
     catalogCategories: () => [],
   }
 );
@@ -85,6 +92,87 @@ const autoGlassDoorGrain = computed(() =>
 const autoCustomPartGrain = computed(() =>
   resolveAutoCustomPartGrain(props.materials?.custom_part_material_color, props.materials?.custom_part_material)
 );
+
+const oversizedCustomParts = computed(() => {
+  if (!showCustomPartsSection.value || !props.materials?.custom_part_material) return [];
+  const results: Array<{
+    label: string;
+    originalW: number;
+    originalH: number;
+    originalD: number;
+    width: number;
+    height: number;
+    depth: number;
+    quantity: number;
+  }> = [];
+
+  for (const tower of props.towers || []) {
+    if (!tower || isCabinetTower(tower)) continue;
+    const partTypeRaw = String(tower.partType || tower.label || '').trim().toLowerCase();
+    const matchedPart = (props.customParts || []).find(
+      (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw
+    );
+    const res = resolveCustomPartSizeConstraint({
+      tower,
+      partDef: matchedPart,
+      materials: props.materials,
+      customPartMaterials: props.customPartMaterials,
+      customPartMaterialsByPartId: props.customPartMaterialsByPartId,
+    });
+    if (res.isOversized) {
+      results.push({
+        label: String(tower.label || matchedPart?.title || tower.partType || 'Custom Part'),
+        originalW: Number(tower.width || 0),
+        originalH: Number(tower.height || 0),
+        originalD: Number(tower.depth || 0),
+        width: res.width,
+        height: res.height,
+        depth: res.depth,
+        quantity: res.quantity,
+      });
+    }
+  }
+
+  return results;
+});
+
+const customPartMaxSizeSummary = computed(() => {
+  if (!showCustomPartsSection.value || !props.materials?.custom_part_material) return [];
+  const seen = new Set<string>();
+  const rows: Array<{ partTitle: string; limitsText: string }> = [];
+
+  for (const tower of props.towers || []) {
+    if (!tower || isCabinetTower(tower)) continue;
+    const partTypeRaw = String(tower.partType || tower.label || '').trim().toLowerCase();
+    if (!partTypeRaw || seen.has(partTypeRaw)) continue;
+    seen.add(partTypeRaw);
+
+    const matchedPart = (props.customParts || []).find(
+      (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw
+    );
+    const limits = getCustomPartMaxLimits({
+      partType: tower.partType,
+      partDef: matchedPart,
+      materials: props.materials,
+      customPartMaterials: props.customPartMaterials,
+      customPartMaterialsByPartId: props.customPartMaterialsByPartId,
+    });
+
+    const parts: string[] = [];
+    if (limits.rawMaxWidth !== null) parts.push(`W: ${limits.rawMaxWidth}"`);
+    if (limits.rawMaxHeight !== null) parts.push(`H: ${limits.rawMaxHeight}"`);
+    if (limits.rawMaxDepth !== null) parts.push(`D: ${limits.rawMaxDepth}"`);
+
+    if (parts.length > 0) {
+      rows.push({
+        partTitle: String(matchedPart?.title || tower.partType || 'Custom Part'),
+        limitsText: parts.join(', '),
+      });
+    }
+  }
+
+  return rows;
+});
 
 function update(key: string, value: any) {
   emit('update:material', key, value);
@@ -388,6 +476,26 @@ function handleCustomPartMaterialColorUpdate(color: any) {
         label="Custom Parts Grain"
         :grain="materials?.custom_part_grain || autoCustomPartGrain"
       />
+
+      <div
+        v-if="customPartMaxSizeSummary.length > 0"
+        class="p-3 bg-slate-900/60 border border-slate-800 rounded-lg text-slate-300 text-xs space-y-1"
+      >
+        <p class="font-semibold text-sky-400">Max Part Size ({{ materials?.custom_part_material?.title }})</p>
+        <p v-for="(row, idx) in customPartMaxSizeSummary" :key="idx">
+          {{ row.partTitle }}: {{ row.limitsText }}
+        </p>
+      </div>
+
+      <div
+        v-if="oversizedCustomParts.length > 0"
+        class="p-3 bg-amber-950/30 border border-amber-800/50 rounded-lg text-amber-200 text-xs space-y-1"
+      >
+        <p class="font-semibold">Max part size restriction applied:</p>
+        <p v-for="(item, idx) in oversizedCustomParts" :key="idx">
+          {{ item.label }}: capped to max size (W: {{ item.width }}&quot;, H: {{ item.height }}&quot;, D: {{ item.depth }}&quot;) with additional part added (Qty: {{ item.quantity }}).
+        </p>
+      </div>
     </template>
   </div>
 </template>

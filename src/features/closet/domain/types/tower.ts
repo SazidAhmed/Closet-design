@@ -97,6 +97,10 @@ export type Tower = {
   cornerBridgeDepth?: number
   /** The type of custom part, if any (defaults to cabinet implicitly). */
   partType?: 'cabinet' | 'panel' | 'filler' | string
+  /** Original requested custom part dimensions if clamped to max size in Build Closet. */
+  requestedWidth?: number
+  requestedHeight?: number
+  requestedDepth?: number
   /** For panel/filler: the ID of the cabinet they are attached to. */
   attachedToTowerId?: string
   /** 1-box or 2-box configuration (Without Doors only). Defaults to 2. */

@@ -19,6 +19,7 @@ import {
   mergeClosetIntoCartSnapshot,
 } from '../domain/sierraCartMapper';
 import type { Tower } from '../domain/types/tower';
+import { resolveCustomPartSizeConstraint } from '../../../composables/useMaterialHelpers';
 
 export type SendClosetToCartResult = {
   orderId: string;
@@ -68,6 +69,8 @@ export async function sendClosetToCart(params: {
   materials: any;
   catalogCategories: ClosetCatalogCategory[];
   customParts: any[];
+  customPartMaterials?: any[];
+  customPartMaterialsByPartId?: Record<number, any[]>;
 }): Promise<SendClosetToCartResult> {
   const rawTowers = Array.isArray(params.towers) ? params.towers : [];
   const towers = rawTowers.filter((t) => !isUnplacedPlaceholderTower(t));
@@ -249,8 +252,23 @@ export async function sendClosetToCart(params: {
         throw new Error(`Could not find custom part definition for "${partTypeRaw || tower.label}".`);
       }
 
-      const partPayload = buildCustomPartPricingRequest({
+      const sizeRes = resolveCustomPartSizeConstraint({
         tower,
+        partDef: matchedPart,
+        materials: params.materials,
+        customPartMaterials: params.customPartMaterials,
+        customPartMaterialsByPartId: params.customPartMaterialsByPartId,
+      });
+
+      const effectivePartTower: Tower = {
+        ...tower,
+        width: sizeRes.width,
+        height: sizeRes.height,
+        depth: sizeRes.depth,
+      };
+
+      const partPayload = buildCustomPartPricingRequest({
+        tower: effectivePartTower,
         partDef: matchedPart,
         materials: params.materials,
       });
@@ -264,11 +282,12 @@ export async function sendClosetToCart(params: {
 
       cartItems.push(
         buildSierraCustomPartCartItem({
-          tower,
+          tower: effectivePartTower,
           partDef: matchedPart,
           materials: params.materials,
           pricingResponse: partPriceRes,
           price: partPrice,
+          quantity: sizeRes.quantity,
           orderId: draftOrderId,
           roomId: draftRoomId,
         }),

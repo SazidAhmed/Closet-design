@@ -141,6 +141,7 @@ onMounted(async () => {
     closet.loadCatalogs(),
     closet.loadCustomParts(),
   ]);
+  await closet.loadCustomPartMaterialsForTowers?.();
   syncMaterialDefaultsAndConstraints();
 });
 
@@ -164,6 +165,10 @@ async function handleDownloadClosetDetailsPdf() {
     if (!closet.customParts || closet.customParts.length === 0) {
       await closet.loadCustomParts();
     }
+    if (!closet.customPartMaterials || closet.customPartMaterials.length === 0) {
+      await closet.loadCustomPartMaterials();
+    }
+    await closet.loadCustomPartMaterialsForTowers?.();
 
     const report = buildClosetDetailsReport({
       closetName: displayName.value,
@@ -172,6 +177,8 @@ async function handleDownloadClosetDetailsPdf() {
       materials: closet.materials,
       catalogCategories: closet.catalogCategories,
       customParts: closet.customParts,
+      customPartMaterials: closet.customPartMaterials,
+      customPartMaterialsByPartId: closet.customPartMaterialsByPartId,
     });
 
     const filename = downloadClosetDetailsPdf(report);
@@ -208,6 +215,10 @@ async function handleSendToCart() {
     if (!closet.customParts || closet.customParts.length === 0) {
       await closet.loadCustomParts();
     }
+    if (!closet.customPartMaterials || closet.customPartMaterials.length === 0) {
+      await closet.loadCustomPartMaterials();
+    }
+    await closet.loadCustomPartMaterialsForTowers?.();
 
     closet.syncCurrentCloset();
     await closet.saveCurrentClosetExplicitly();
@@ -221,6 +232,8 @@ async function handleSendToCart() {
       materials: closet.materials,
       catalogCategories: closet.catalogCategories,
       customParts: closet.customParts,
+      customPartMaterials: closet.customPartMaterials,
+      customPartMaterialsByPartId: closet.customPartMaterialsByPartId,
     });
 
     const formattedTotal = new Intl.NumberFormat('en-US', {
@@ -280,6 +293,8 @@ async function handleSendToCart() {
             :room-components="closet.roomComponents"
             :towers="closet.towers"
             :custom-part-materials="closet.customPartMaterials"
+            :custom-part-materials-by-part-id="closet.customPartMaterialsByPartId"
+            :custom-parts="closet.customParts"
             :catalog-categories="closet.catalogCategories"
             @update:material="onMaterialUpdate"
           />

@@ -206,6 +206,249 @@ export function resolveAutoCustomPartGrain(color: any, material: any): any | nul
   return { ...CUSTOM_PART_GRAIN_OPTIONS.NA }
 }
 
+export type CustomPartSizeResolution = {
+  width: number
+  height: number
+  depth: number
+  maxWidth: number | null
+  maxHeight: number | null
+  maxDepth: number | null
+  isOversized: boolean
+  quantity: number
+}
+
+function parsePositiveLimit(value: any): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const num = Number(value)
+  if (!Number.isFinite(num) || num <= 0) return null
+  return num
+}
+
+function findMaterialPartSpec(
+  selectedMaterial: any,
+  partId: number | undefined,
+  customPartMaterials: any[] = [],
+  customPartMaterialsByPartId: Record<number, any[]> = {},
+): any | null {
+  if (!selectedMaterial) return null
+  const matId = Number(selectedMaterial.material_id ?? selectedMaterial.id ?? 0)
+  const partPool =
+    partId && Array.isArray(customPartMaterialsByPartId[partId]) && customPartMaterialsByPartId[partId].length > 0
+      ? customPartMaterialsByPartId[partId]
+      : customPartMaterials
+
+  if (Array.isArray(partPool) && partPool.length > 0) {
+    const matched = partPool.find(
+      (m: any) =>
+        (matId > 0 && Number(m?.material_id ?? m?.id ?? 0) === matId) ||
+        (selectedMaterial.material_part_id && m?.material_part_id === selectedMaterial.material_part_id),
+    )
+    if (matched) return matched
+  }
+  return selectedMaterial
+}
+
+export type CustomPartMaxLimits = {
+  maxWidth: number | null
+  maxHeight: number | null
+  maxDepth: number | null
+  rawMaxWidth: number | null
+  rawMaxHeight: number | null
+  rawMaxDepth: number | null
+}
+
+function mapLimitsForPartAxes(
+  partName: string,
+  rawMaxW: number | null,
+  rawMaxH: number | null,
+  rawMaxD: number | null,
+): CustomPartMaxLimits {
+  const normalized = partName.trim().toLowerCase()
+  if (normalized === 'panel') {
+    const maxWidth = rawMaxD === null && rawMaxW !== null ? null : rawMaxW
+    const maxHeight = rawMaxH
+    const maxDepth = rawMaxD === null && rawMaxW !== null ? rawMaxW : rawMaxD
+    return {
+      maxWidth,
+      maxHeight,
+      maxDepth,
+      rawMaxWidth: rawMaxW,
+      rawMaxHeight: rawMaxH,
+      rawMaxDepth: rawMaxD,
+    }
+  }
+  if (normalized === 'toe kick') {
+    // In 3D Closet, Toe Kick's `width` is horizontal span (API max_h) and `height` is kickboard height (API max_w)
+    return {
+      maxWidth: rawMaxH,
+      maxHeight: rawMaxW,
+      maxDepth: rawMaxD,
+      rawMaxWidth: rawMaxW,
+      rawMaxHeight: rawMaxH,
+      rawMaxDepth: rawMaxD,
+    }
+  }
+  return {
+    maxWidth: rawMaxW,
+    maxHeight: rawMaxH,
+    maxDepth: rawMaxD,
+    rawMaxWidth: rawMaxW,
+    rawMaxHeight: rawMaxH,
+    rawMaxDepth: rawMaxD,
+  }
+}
+
+export function getCustomPartMaxLimits(params: {
+  partType?: string
+  partDef?: any
+  materials: any
+  customPartMaterials?: any[]
+  customPartMaterialsByPartId?: Record<number, any[]>
+}): CustomPartMaxLimits {
+  const { partType, partDef, materials, customPartMaterials = [], customPartMaterialsByPartId = {} } = params
+  const selectedMaterial = materials?.custom_part_material
+  if (!selectedMaterial) {
+    return {
+      maxWidth: null,
+      maxHeight: null,
+      maxDepth: null,
+      rawMaxWidth: null,
+      rawMaxHeight: null,
+      rawMaxDepth: null,
+    }
+  }
+
+  const partId = partDef?.id != null ? Number(partDef.id) : undefined
+  const spec = findMaterialPartSpec(selectedMaterial, partId, customPartMaterials, customPartMaterialsByPartId)
+
+  const effectiveGrain =
+    materials?.custom_part_grain ||
+    resolveAutoCustomPartGrain(materials?.custom_part_material_color, spec || selectedMaterial)
+  const grainKey = String(effectiveGrain?.value || effectiveGrain?.title || 'na').trim().toLowerCase()
+
+  let rawMaxW: number | null = null
+  let rawMaxH: number | null = null
+  let rawMaxD: number | null = null
+
+  if (grainKey === 'vertical') {
+    rawMaxW = parsePositiveLimit(spec?.vert_max_w)
+    rawMaxH = parsePositiveLimit(spec?.vert_max_h)
+    rawMaxD = parsePositiveLimit(spec?.vert_max_d)
+  } else if (grainKey === 'horizontal') {
+    rawMaxW = parsePositiveLimit(spec?.hor_max_w)
+    rawMaxH = parsePositiveLimit(spec?.hor_max_h)
+    rawMaxD = parsePositiveLimit(spec?.hor_max_d)
+  } else {
+    rawMaxW = parsePositiveLimit(spec?.no_grain_max_w)
+    rawMaxH = parsePositiveLimit(spec?.no_grain_max_h)
+    rawMaxD = parsePositiveLimit(spec?.no_grain_max_d)
+  }
+
+  return mapLimitsForPartAxes(
+    String(partType || partDef?.title || ''),
+    rawMaxW,
+    rawMaxH,
+    rawMaxD,
+  )
+}
+
+/**
+ * Resolves conservative (tightest) max part size limits across allowed API custom part materials
+ * when a specific Custom Parts Material has not been chosen yet (e.g. in Build Closet).
+ */
+export function getCustomPartDefaultMaxLimits(params: {
+  partType?: string
+  partDef?: any
+  customPartMaterials?: any[]
+  customPartMaterialsByPartId?: Record<number, any[]>
+}): CustomPartMaxLimits {
+  const { partType, partDef, customPartMaterials = [], customPartMaterialsByPartId = {} } = params
+  const partId = partDef?.id != null ? Number(partDef.id) : undefined
+  const pool =
+    partId && Array.isArray(customPartMaterialsByPartId[partId]) && customPartMaterialsByPartId[partId].length > 0
+      ? customPartMaterialsByPartId[partId]
+      : customPartMaterials
+
+  const allowed = getFilteredCustomPartMaterials(pool)
+  if (allowed.length === 0) {
+    return {
+      maxWidth: null,
+      maxHeight: null,
+      maxDepth: null,
+      rawMaxWidth: null,
+      rawMaxHeight: null,
+      rawMaxDepth: null,
+    }
+  }
+
+  const pickMin = (values: Array<number | null>): number | null => {
+    const valid = values.filter((v): v is number => v !== null)
+    return valid.length > 0 ? Math.min(...valid) : null
+  }
+
+  const rawMaxW = pickMin(allowed.map((m: any) => parsePositiveLimit(m?.no_grain_max_w)))
+  const rawMaxH = pickMin(allowed.map((m: any) => parsePositiveLimit(m?.no_grain_max_h)))
+  const rawMaxD = pickMin(allowed.map((m: any) => parsePositiveLimit(m?.no_grain_max_d)))
+
+  return mapLimitsForPartAxes(
+    String(partType || partDef?.title || ''),
+    rawMaxW,
+    rawMaxH,
+    rawMaxD,
+  )
+}
+
+/**
+ * Applies API max part size limits (`no_grain_max_*`, `vert_max_*`, `hor_max_*`)
+ * for a custom part based on the selected custom part material & grain.
+ * When any dimension exceeds its max limit, the dimension is capped at max size
+ * and quantity becomes 2 (1 part + 1 additional part at max size).
+ */
+export function resolveCustomPartSizeConstraint(params: {
+  tower: any
+  partDef?: any
+  materials: any
+  customPartMaterials?: any[]
+  customPartMaterialsByPartId?: Record<number, any[]>
+}): CustomPartSizeResolution {
+  const { tower, partDef, materials, customPartMaterials = [], customPartMaterialsByPartId = {} } = params
+  const baseW = Number(tower?.width || 0)
+  const baseH = Number(tower?.height || 0)
+  const baseD = Number(tower?.depth || 0)
+  const rawW = Math.max(baseW, Number(tower?.requestedWidth || 0))
+  const rawH = Math.max(baseH, Number(tower?.requestedHeight || 0))
+  const rawD = Math.max(baseD, Number(tower?.requestedDepth || 0))
+
+  const { maxWidth, maxHeight, maxDepth } = getCustomPartMaxLimits({
+    partType: tower?.partType,
+    partDef,
+    materials,
+    customPartMaterials,
+    customPartMaterialsByPartId,
+  })
+
+  const overW = maxWidth !== null && rawW > maxWidth
+  const overH = maxHeight !== null && rawH > maxHeight
+  const overD = maxDepth !== null && rawD > maxDepth
+
+  const clampedW = overW ? maxWidth! : baseW
+  const clampedH = overH ? maxHeight! : baseH
+  const clampedD = overD ? maxDepth! : baseD
+
+  const isOversized = overW || overH || overD
+
+  return {
+    width: clampedW,
+    height: clampedH,
+    depth: clampedD,
+    maxWidth,
+    maxHeight,
+    maxDepth,
+    isOversized,
+    quantity: isOversized ? 2 : 1,
+  }
+}
+
 export function isGlassDoorType(doorType: any): boolean {
   return Boolean(doorType && doorType.id === MATERIAL_IDS.GLASS_DOOR_TYPE_ID)
 }
