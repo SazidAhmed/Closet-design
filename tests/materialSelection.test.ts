@@ -11,6 +11,7 @@ import {
   getDrawerValidationMessage,
   validateFormCompleteness,
   hasCabinetsWithDoors,
+  hasCustomParts,
   hasGlassDoorCabinets,
   hasDrawerCabinets,
   getFilteredDoorTypes,
@@ -163,6 +164,9 @@ describe('Material Selection Logic', () => {
       const glassOnly = [{ id: 't3', doorMode: 'with_doors', isGlassDoor: true, categoryCode: 'CAS', accessories: [] }]
       expect(hasCabinetsWithDoors(glassOnly)).toBe(false)
       expect(hasGlassDoorCabinets(glassOnly)).toBe(true)
+      expect(hasCustomParts(glassOnly)).toBe(false)
+      expect(hasCustomParts(withRegularAndDrawer)).toBe(true)
+      expect(hasCustomParts([])).toBe(false)
     })
 
     it('filters door types to Slab, Cava Shaker, and Mini Shaker only', () => {
@@ -266,9 +270,23 @@ describe('Material Selection Logic', () => {
       expect(clearPatch.door_types).toBeNull()
       expect(clearPatch.door_finish_materials).toBeNull()
       expect(clearPatch._autoDoorDefaults).toBe(false)
+
+      // When no custom parts exist, stale custom part material selections are cleared
+      const staleCustomPatch = computeHiddenMaterialDefaultsPatch(
+        {
+          custom_part_material: { id: 20, title: 'Luxe' },
+          custom_part_material_color: { id: 500, title: 'Negro' },
+          custom_part_grain: { id: 'na', title: 'N/A' },
+        },
+        openClosetTowers,
+        roomComponents,
+      )
+      expect(staleCustomPatch.custom_part_material).toBeNull()
+      expect(staleCustomPatch.custom_part_material_color).toBeNull()
+      expect(staleCustomPatch.custom_part_grain).toBeNull()
     })
 
-    it('validates form completeness including closet rod, custom parts, and conditional glass doors', () => {
+    it('validates form completeness including closet rod and conditional glass doors / custom parts', () => {
       expect(validateFormCompleteness(null)).toBe(false)
 
       const incomplete = {
@@ -278,7 +296,7 @@ describe('Material Selection Logic', () => {
       }
       expect(validateFormCompleteness(incomplete)).toBe(false)
 
-      const validComplete = {
+      const validWithoutCustomParts = {
         box_materials: { id: 1 },
         box_material_colors: null,
         door_types: { id: 1 },
@@ -288,17 +306,28 @@ describe('Material Selection Logic', () => {
         drawer_types: { id: 2 },
         drawer_materials: { id: 1 },
         closet_rod_style: { id: 2, title: 'Matte Chrome' },
-        custom_part_material: { id: 20, title: 'Luxe' },
-        custom_part_material_color: { id: 500, title: 'Negro' },
       }
-      expect(validateFormCompleteness(validComplete, [])).toBe(true)
+      expect(validateFormCompleteness(validWithoutCustomParts, [])).toBe(true)
 
-      const glassTowers = [{ id: 'g1', doorMode: 'with_doors', isGlassDoor: true, categoryCode: 'CAS', accessories: [] }]
-      expect(validateFormCompleteness(validComplete, glassTowers)).toBe(false)
+      const customPartTowers = [{ id: 'p1', partType: 'panel', width: 0.75, height: 84, depth: 15, accessories: [] }]
+      expect(validateFormCompleteness(validWithoutCustomParts, customPartTowers)).toBe(false)
       expect(
         validateFormCompleteness(
           {
-            ...validComplete,
+            ...validWithoutCustomParts,
+            custom_part_material: { id: 20, title: 'Luxe' },
+            custom_part_material_color: { id: 500, title: 'Negro' },
+          },
+          customPartTowers,
+        ),
+      ).toBe(true)
+
+      const glassTowers = [{ id: 'g1', doorMode: 'with_doors', isGlassDoor: true, categoryCode: 'CAS', accessories: [] }]
+      expect(validateFormCompleteness(validWithoutCustomParts, glassTowers)).toBe(false)
+      expect(
+        validateFormCompleteness(
+          {
+            ...validWithoutCustomParts,
             glass_door_materials: { id: 57 },
             glass_or_mirror: { id: 'glass', key: 'glass' },
             glass_mirror_type: { id: 'clear', key: 'clear' },

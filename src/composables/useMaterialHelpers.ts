@@ -44,6 +44,11 @@ export function hasDrawerCabinets(towers: any[]): boolean {
   )
 }
 
+export function hasCustomParts(towers: any[]): boolean {
+  if (!Array.isArray(towers)) return false
+  return towers.some((t) => Boolean(t) && !isCabinetTower(t))
+}
+
 export function getFilteredDoorTypes(allDoorTypes: any[]): any[] {
   if (!Array.isArray(allDoorTypes)) return []
   return allDoorTypes.filter((dt: any) =>
@@ -267,6 +272,7 @@ export function computeHiddenMaterialDefaultsPatch(
   const doorsVisible = hasCabinetsWithDoors(towers)
   const glassVisible = hasGlassDoorCabinets(towers)
   const drawersVisible = hasDrawerCabinets(towers)
+  const customPartsVisible = hasCustomParts(towers)
 
   // 1. Door Type / Material / Color / Grain defaults when hidden
   if (!doorsVisible) {
@@ -350,6 +356,13 @@ export function computeHiddenMaterialDefaultsPatch(
     patch._autoDrawerDefaults = false
   }
 
+  // 4. Custom Parts fields: clear when no custom parts exist in the room
+  if (!customPartsVisible) {
+    if (materials?.custom_part_material) patch.custom_part_material = null
+    if (materials?.custom_part_material_color) patch.custom_part_material_color = null
+    if (materials?.custom_part_grain) patch.custom_part_grain = null
+  }
+
   return patch
 }
 
@@ -407,9 +420,11 @@ export function validateFormCompleteness(materials: any, towers: any[] = []): bo
     return false
   }
 
-  // Custom Parts Material & Color are required
-  if (!materials.custom_part_material || !materials.custom_part_material_color) {
-    return false
+  // Custom Parts Material & Color are required only when custom parts exist
+  if (hasCustomParts(towers)) {
+    if (!materials.custom_part_material || !materials.custom_part_material_color) {
+      return false
+    }
   }
 
   return true

@@ -1,5 +1,6 @@
 import {
   hasCabinetsWithDoors,
+  hasCustomParts,
   hasDrawerCabinets,
   hasGlassDoorCabinets,
   isCabinetTower,
@@ -145,14 +146,16 @@ function buildMaterialsSummary(materials: any, towers: Tower[]): ClosetDetailsMa
     rows.push({ label: 'Closet Rod', value: getTitle(materials.closet_rod_style) });
   }
 
-  if (materials.custom_part_material) {
-    rows.push({ label: 'Custom Parts Material', value: getTitle(materials.custom_part_material) });
-  }
-  if (materials.custom_part_material_color) {
-    rows.push({ label: 'Custom Parts Material Color', value: getTitle(materials.custom_part_material_color) });
-  }
-  if (materials.custom_part_grain) {
-    rows.push({ label: 'Custom Parts Grain', value: getTitle(materials.custom_part_grain) });
+  if (hasCustomParts(towers)) {
+    if (materials.custom_part_material) {
+      rows.push({ label: 'Custom Parts Material', value: getTitle(materials.custom_part_material) });
+    }
+    if (materials.custom_part_material_color) {
+      rows.push({ label: 'Custom Parts Material Color', value: getTitle(materials.custom_part_material_color) });
+    }
+    if (materials.custom_part_grain) {
+      rows.push({ label: 'Custom Parts Grain', value: getTitle(materials.custom_part_grain) });
+    }
   }
 
   return rows.filter((r) => Boolean(r.value));

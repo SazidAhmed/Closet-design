@@ -14,6 +14,7 @@ import {
   getFilteredDoorFinishMaterials,
   getFilteredDoorTypes,
   hasCabinetsWithDoors,
+  hasCustomParts,
   resolveAutoCustomPartGrain,
   resolveAutoDoorGrain,
   validateFormCompleteness,
@@ -102,8 +103,8 @@ function syncMaterialDefaultsAndConstraints() {
     }
   }
 
-  // Enforce allowed Custom Parts Material & auto-sync Custom Parts Grain
-  if (closet.customPartMaterials?.length > 0 && closet.materials?.custom_part_material) {
+  // Enforce allowed Custom Parts Material & auto-sync Custom Parts Grain when custom parts exist
+  if (hasCustomParts(closet.towers) && closet.customPartMaterials?.length > 0 && closet.materials?.custom_part_material) {
     const allowedPartMats = getFilteredCustomPartMaterials(closet.customPartMaterials);
     const currentPartMat = closet.materials.custom_part_material;
     if (!allowedPartMats.some((m: any) => m.id === currentPartMat.id)) {

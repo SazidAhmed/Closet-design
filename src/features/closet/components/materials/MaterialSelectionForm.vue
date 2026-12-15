@@ -21,6 +21,7 @@ import {
   getFilteredGlassDoorMaterials,
   hasBoxMaterialColors,
   hasCabinetsWithDoors,
+  hasCustomParts,
   hasDrawerCabinets,
   hasGlassDoorCabinets,
   isDrawerTypeValid,
@@ -49,6 +50,7 @@ const emit = defineEmits<{
 const showDoorSection = computed(() => hasCabinetsWithDoors(props.towers));
 const showGlassDoorSection = computed(() => hasGlassDoorCabinets(props.towers));
 const showDrawerSection = computed(() => hasDrawerCabinets(props.towers));
+const showCustomPartsSection = computed(() => hasCustomParts(props.towers));
 
 const filteredDoorTypes = computed(() => getFilteredDoorTypes(props.roomComponents?.door_types || []));
 const filteredDoorMaterials = computed(() =>
@@ -334,34 +336,36 @@ function handleCustomPartMaterialColorUpdate(color: any) {
       label="Closet Rod"
     />
 
-    <!-- 12-14. Custom Parts Material, Color & Read-Only Grain -->
-    <SelectComponent
-      :model-value="materials?.custom_part_material"
-      @update:model-value="handleCustomPartMaterialUpdate"
-      :options="filteredCustomPartMaterials"
-      label="Custom Parts Material"
-    />
+    <!-- 12-14. Custom Parts Material, Color & Read-Only Grain (only visible when custom parts are present) -->
+    <template v-if="showCustomPartsSection">
+      <SelectComponent
+        :model-value="materials?.custom_part_material"
+        @update:model-value="handleCustomPartMaterialUpdate"
+        :options="filteredCustomPartMaterials"
+        label="Custom Parts Material"
+      />
 
-    <SelectComponent
-      :model-value="materials?.custom_part_material_color"
-      @update:model-value="handleCustomPartMaterialColorUpdate"
-      :options="filteredCustomPartColors"
-      label="Custom Parts Material Color"
-      :is-child="true"
-      :parent-selected="!!materials?.custom_part_material"
-      @check-parent="
-        () => {
-          if (!materials?.custom_part_material) {
-            toast.warning('Please select Custom Parts Material first', { position: UI_CONSTANTS.TOAST_POSITION });
+      <SelectComponent
+        :model-value="materials?.custom_part_material_color"
+        @update:model-value="handleCustomPartMaterialColorUpdate"
+        :options="filteredCustomPartColors"
+        label="Custom Parts Material Color"
+        :is-child="true"
+        :parent-selected="!!materials?.custom_part_material"
+        @check-parent="
+          () => {
+            if (!materials?.custom_part_material) {
+              toast.warning('Please select Custom Parts Material first', { position: UI_CONSTANTS.TOAST_POSITION });
+            }
           }
-        }
-      "
-    />
+        "
+      />
 
-    <ReadOnlyGrainField
-      v-if="materials?.custom_part_material_color"
-      label="Custom Parts Grain"
-      :grain="materials?.custom_part_grain || autoCustomPartGrain"
-    />
+      <ReadOnlyGrainField
+        v-if="materials?.custom_part_material_color"
+        label="Custom Parts Grain"
+        :grain="materials?.custom_part_grain || autoCustomPartGrain"
+      />
+    </template>
   </div>
 </template>

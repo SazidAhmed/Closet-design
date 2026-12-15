@@ -303,23 +303,75 @@ describe('ReviewPage Action Buttons Gating', () => {
     expect(drawingsBtn.exists()).toBe(true)
     expect(cartBtn.exists()).toBe(true)
 
-    // Initially disabled because Box Material, Closet Rod, and Custom Parts Material/Color are not selected
+    // Initially disabled because Box Material and Closet Rod are not selected
     expect((detailsBtn.element as HTMLButtonElement).disabled).toBe(true)
     expect((drawingsBtn.element as HTMLButtonElement).disabled).toBe(true)
     expect((cartBtn.element as HTMLButtonElement).disabled).toBe(true)
 
-    // Select all required materials
+    // Select Box Material and Closet Rod (no custom parts in room, so custom part materials are not required)
     store.setMaterials({
       box_materials: { id: 1, title: 'Natural Plywood' },
       closet_rod_style: { id: 2, title: 'Matte Chrome' },
-      custom_part_material: { id: 21, title: 'Zenit' },
-      custom_part_material_color: { id: 601, title: 'Albero SM' },
-      custom_part_grain: { id: 'na', title: 'N/A' },
     })
     await wrapper.vm.$nextTick()
 
     expect((detailsBtn.element as HTMLButtonElement).disabled).toBe(false)
     expect((drawingsBtn.element as HTMLButtonElement).disabled).toBe(false)
     expect((cartBtn.element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('hides custom parts dropdowns in MaterialSelectionForm when room has no custom parts and shows them when custom parts exist', async () => {
+    const { default: MaterialSelectionForm } = await import(
+      '../src/features/closet/components/materials/MaterialSelectionForm.vue'
+    )
+
+    const roomComponents = {
+      box_materials: [{ id: 1, title: 'Natural Plywood' }],
+      box_material_colors: [],
+      closet_rod_styles: [{ id: 2, title: 'Matte Chrome' }],
+    }
+    const customPartMaterials = [
+      { id: 21, material_id: 21, title: 'Zenit', vertical_grain: 0, material_colors: [{ id: 601, color: 'Albero SM', has_grain: 0 }] },
+    ]
+    const stubOpts = {
+      global: {
+        stubs: {
+          HierarchicalMaterialSelector: { props: ['label'], template: '<div class="mock-field">{{ label }}</div>' },
+          SelectComponent: { props: ['label'], template: '<div class="mock-field">{{ label }}</div>' },
+          GlassMirrorTypeSelector: true,
+          MultiLevelSelectComponent: true,
+          ReadOnlyGrainField: true,
+        },
+      },
+    }
+
+    const withoutCustomParts = mount(MaterialSelectionForm, {
+      ...stubOpts,
+      props: {
+        materials: {},
+        roomComponents,
+        customPartMaterials,
+        towers: [{ id: 't1', label: 'Shelves 1', doorMode: 'without_doors', categoryCode: 'CAS' }],
+      },
+    })
+    expect(withoutCustomParts.text()).toContain('Box Material')
+    expect(withoutCustomParts.text()).toContain('Closet Rod')
+    expect(withoutCustomParts.text()).not.toContain('Custom Parts Material')
+    expect(withoutCustomParts.text()).not.toContain('Custom Parts Material Color')
+
+    const withCustomParts = mount(MaterialSelectionForm, {
+      ...stubOpts,
+      props: {
+        materials: {},
+        roomComponents,
+        customPartMaterials,
+        towers: [
+          { id: 't1', label: 'Shelves 1', doorMode: 'without_doors', categoryCode: 'CAS' },
+          { id: 'p1', label: 'Panel 1', partType: 'panel' },
+        ],
+      },
+    })
+    expect(withCustomParts.text()).toContain('Custom Parts Material')
+    expect(withCustomParts.text()).toContain('Custom Parts Material Color')
   })
 })
