@@ -22,7 +22,7 @@ import {
 import { buildClosetDetailsReport } from '../domain/closetDetailsReport';
 import { downloadClosetDetailsPdf } from '../utils/generateClosetDetailsPdf';
 import { sendClosetToCart } from '../utils/sendClosetToCart';
-import { FileText, Layers, Pencil, Settings, ShoppingCart } from 'lucide-vue-next';
+import { FileText, Layers, ShoppingCart } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 
 const closet = useClosetStore();
@@ -30,23 +30,8 @@ const appStore = useAppStore();
 const historyStore = useHistoryStore();
 const { saveStatus, handleSaveDesign, isOpenModalOpen, openDesignModal, closeDesignModal } = useSaveCloset();
 
-const isEditingName = ref(false);
-const editedClosetName = ref('');
-const customRoomName = ref('');
-const isEditingRoomName = ref(false);
-const editedRoomName = ref('');
-
 const orderId = computed(() => closet.currentClosetId || 'new-order');
 const displayName = computed(() => closet.currentClosetName || 'Closet Order');
-const effectiveRoomName = computed(() => customRoomName.value.trim() || displayName.value);
-
-watch(
-  () => closet.currentClosetId,
-  () => {
-    customRoomName.value = '';
-    isEditingRoomName.value = false;
-  }
-);
 
 const isFormValid = computed(() => {
   return validateFormCompleteness(closet.materials, closet.towers);
@@ -146,45 +131,6 @@ onMounted(async () => {
   syncMaterialDefaultsAndConstraints();
 });
 
-function startRename() {
-  editedClosetName.value = displayName.value;
-  isEditingName.value = true;
-}
-
-function saveRename() {
-  const name = editedClosetName.value.trim();
-  if (!name || name.length < 2) {
-    toast.warning('Closet name must be at least 2 characters long');
-    return;
-  }
-  closet.currentClosetName = name;
-  closet.syncCurrentCloset();
-  isEditingName.value = false;
-}
-
-function cancelRename() {
-  isEditingName.value = false;
-}
-
-function startRoomRename() {
-  editedRoomName.value = effectiveRoomName.value;
-  isEditingRoomName.value = true;
-}
-
-function saveRoomRename() {
-  const name = editedRoomName.value.trim();
-  if (!name || name.length < 2) {
-    toast.warning('Room name must be at least 2 characters long');
-    return;
-  }
-  customRoomName.value = name;
-  isEditingRoomName.value = false;
-}
-
-function cancelRoomRename() {
-  isEditingRoomName.value = false;
-}
-
 function onMaterialUpdate(key: string, value: any) {
   closet.updateMaterial(key, value);
 }
@@ -256,7 +202,7 @@ async function handleSendToCart() {
     const result = await sendClosetToCart({
       closetId: closet.currentClosetId,
       orderName: displayName.value,
-      roomName: effectiveRoomName.value,
+      roomName: displayName.value,
       closetName: displayName.value,
       towers: closet.towers,
       materials: closet.materials,
@@ -303,100 +249,11 @@ async function handleSendToCart() {
 
     <div class="review-body">
       <div class="material-container">
-        <!-- Order Header Card (matches Dia-Website layout) -->
+        <!-- Design Title Header -->
         <div class="order-header-card">
-          <div class="flex items-center justify-between">
-            <div class="flex-1">
-              <div v-if="!isEditingName" class="flex items-center gap-3">
-                <h1 class="text-3xl font-bold tracking-tight text-white">
-                  {{ displayName }}
-                </h1>
-                <button
-                  type="button"
-                  @click="startRename"
-                  class="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
-                  title="Rename order"
-                >
-                  <Pencil class="h-4 w-4" />
-                </button>
-              </div>
-              <div v-else class="flex items-center gap-2 max-w-md">
-                <input
-                  v-model="editedClosetName"
-                  type="text"
-                  class="flex-1 text-2xl font-semibold bg-slate-900 border-b-2 border-sky-400 text-white px-2 py-1 focus:outline-none rounded-t"
-                  @keyup.enter="saveRename"
-                  @keyup.esc="cancelRename"
-                  autofocus
-                />
-                <button
-                  type="button"
-                  @click="saveRename"
-                  class="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold rounded-md text-sm transition-colors"
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  @click="cancelRename"
-                  class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-md text-sm transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-2 mt-4 text-sm text-slate-400">
-            <Settings class="w-4 h-4 text-slate-500" />
-            <span>Order ID: <strong class="text-slate-300 font-medium">{{ orderId }}</strong></span>
-          </div>
-
-          <div class="h-px w-full bg-slate-800/80 my-4" />
-
-          <p class="text-sm text-slate-400 flex items-center gap-2">
-            <Settings class="w-4 h-4 text-slate-500" />
-            Configure your order specifications below
-          </p>
-        </div>
-
-        <!-- Room Tab (Active Room / Closet indicator) -->
-        <div class="room-tab-pill">
-          <div v-if="!isEditingRoomName" class="tab-item active relative flex items-center justify-center">
-            <button
-              type="button"
-              @click="startRoomRename"
-              class="absolute left-2 p-1 rounded hover:bg-sky-500/20 text-slate-400 hover:text-sky-300 transition-colors"
-              title="Rename room"
-            >
-              <Pencil class="h-3.5 w-3.5" />
-            </button>
-            <span class="truncate px-8">{{ effectiveRoomName }}</span>
-          </div>
-          <div v-else class="tab-item active flex items-center gap-2">
-            <input
-              v-model="editedRoomName"
-              type="text"
-              class="flex-1 text-sm font-medium bg-slate-900 border-b border-sky-400 text-white px-2 py-0.5 focus:outline-none rounded-t"
-              @keyup.enter="saveRoomRename"
-              @keyup.esc="cancelRoomRename"
-              autofocus
-            />
-            <button
-              type="button"
-              @click="saveRoomRename"
-              class="px-2.5 py-1 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold rounded text-xs transition-colors"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              @click="cancelRoomRename"
-              class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
+          <h1 class="text-3xl font-bold tracking-tight text-white">
+            {{ displayName }}
+          </h1>
         </div>
 
         <!-- Material Selection Form -->
@@ -515,34 +372,6 @@ async function handleSendToCart() {
   border: 1px solid rgba(255, 255, 255, 0.08);
   margin-bottom: 24px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-}
-
-.room-tab-pill {
-  display: flex;
-  width: 100%;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 4px;
-  margin-bottom: 20px;
-}
-
-.tab-item {
-  flex: 1;
-  text-align: center;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  color: #94a3b8;
-  transition: all 0.2s ease;
-}
-
-.tab-item.active {
-  background: rgba(56, 189, 248, 0.12);
-  color: #38bdf8;
-  font-weight: 600;
-  border: 1px solid rgba(56, 189, 248, 0.25);
 }
 
 .materials-form-wrapper {

@@ -320,6 +320,40 @@ describe('ReviewPage Action Buttons Gating', () => {
     expect((cartBtn.element as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('shows only the design title in ReviewPage header without edit options, Order ID, or room tab pill', async () => {
+    const { default: ReviewPage } = await import('../src/features/closet/views/ReviewPage.vue')
+    const { useClosetStore } = await import('../src/stores/useClosetStore')
+
+    const store = useClosetStore()
+    store.currentClosetName = 'Master Walk-In'
+    store.currentClosetId = 'order-999'
+    vi.spyOn(store, 'loadRoomComponents').mockResolvedValue(null)
+    vi.spyOn(store, 'loadCustomPartMaterials').mockResolvedValue([])
+    vi.spyOn(store, 'loadCatalogs').mockResolvedValue()
+    vi.spyOn(store, 'loadCustomParts').mockResolvedValue()
+
+    const wrapper = mount(ReviewPage, {
+      global: {
+        stubs: {
+          TopToolbar: true,
+          OpenDesignModal: true,
+          FooterBar: true,
+          MaterialSelectionForm: true,
+        },
+      },
+    })
+
+    const header = wrapper.find('.order-header-card')
+    expect(header.exists()).toBe(true)
+    expect(header.text()).toBe('Master Walk-In')
+    expect(wrapper.text()).not.toContain('Order ID:')
+    expect(wrapper.text()).not.toContain('Configure your order specifications below')
+    expect(wrapper.find('.room-tab-pill').exists()).toBe(false)
+    expect(wrapper.find('button[title="Rename order"]').exists()).toBe(false)
+    expect(wrapper.find('button[title="Rename room"]').exists()).toBe(false)
+    expect(wrapper.find('input').exists()).toBe(false)
+  })
+
   it('hides custom parts dropdowns in MaterialSelectionForm when room has no custom parts and shows them when custom parts exist', async () => {
     const { default: MaterialSelectionForm } = await import(
       '../src/features/closet/components/materials/MaterialSelectionForm.vue'
