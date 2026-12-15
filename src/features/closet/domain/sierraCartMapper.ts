@@ -6,6 +6,7 @@ import {
   hasCabinetsWithDoors,
   hasGlassDoorCabinets,
   isCabinetTower,
+  resolveAutoDoorGrain,
 } from '../../../composables/useMaterialHelpers';
 import {
   type ClosetCabinetEntry,
@@ -90,6 +91,14 @@ export function resolveCabinetOptionForTower(
   return null;
 }
 
+function resolveGlassDoorGrain(materials: any): any {
+  return (
+    materials?.glass_door_grain ||
+    resolveAutoDoorGrain(materials?.glass_door_material_colors, []) ||
+    { id: GRAIN_IDS.N_A, title: 'N/A' }
+  );
+}
+
 export function buildSierraRoomMaterials(materials: any, towers: Tower[] = []): Record<string, any> {
   const glassOnly = hasGlassDoorCabinets(towers) && !hasCabinetsWithDoors(towers);
 
@@ -110,12 +119,13 @@ export function buildSierraRoomMaterials(materials: any, towers: Tower[] = []): 
         : materials?.door_finish_material_colors || null,
     grains:
       glassOnly
-        ? { id: GRAIN_IDS.N_A, title: 'N/A' }
+        ? resolveGlassDoorGrain(materials)
         : materials?.grains || null,
     glass_or_mirror: materials?.glass_or_mirror || null,
     glass_mirror_type: materials?.glass_mirror_type || null,
     glass_door_materials: materials?.glass_door_materials || null,
     glass_door_material_colors: materials?.glass_door_material_colors || null,
+    glass_door_grain: materials?.glass_door_grain || null,
     drawer_types: materials?.drawer_types || null,
     drawer_materials: materials?.drawer_materials || null,
     closet_rod_style: materials?.closet_rod_style || null,
@@ -135,7 +145,7 @@ function buildItemRoomMaterials(materials: any, useGlassDoor: boolean): Record<s
       door_types: { id: MATERIAL_IDS.GLASS_DOOR_TYPE_ID, title: 'Glass Doors' },
       door_finish_materials: materials?.glass_door_materials || null,
       door_finish_material_colors: materials?.glass_door_material_colors || null,
-      grains: { id: GRAIN_IDS.N_A, title: 'N/A' },
+      grains: resolveGlassDoorGrain(materials),
     };
   }
   return buildSierraRoomMaterials(materials, []);
@@ -165,7 +175,7 @@ export function buildCabinetPricingRequest(params: {
     ? materials?.glass_door_material_colors?.id || null
     : materials?.door_finish_material_colors?.id || null;
   const doorGrainId = useGlassDoor
-    ? GRAIN_IDS.N_A
+    ? resolveGlassDoorGrain(materials)?.id || GRAIN_IDS.N_A
     : materials?.grains?.id || GRAIN_IDS.N_A;
 
   return {

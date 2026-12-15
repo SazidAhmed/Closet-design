@@ -238,6 +238,7 @@ export function createDefaultMaterialStructure() {
     grains: null,
     glass_door_materials: null,
     glass_door_material_colors: null,
+    glass_door_grain: null,
     drawer_types: null,
     drawer_materials: null,
     closet_rod_style: null,
@@ -320,6 +321,7 @@ export function computeHiddenMaterialDefaultsPatch(
     if (materials?.glass_or_mirror) patch.glass_or_mirror = null
     if (materials?.glass_mirror_type) patch.glass_mirror_type = null
     if (materials?.glass_door_material_colors) patch.glass_door_material_colors = null
+    if (materials?.glass_door_grain) patch.glass_door_grain = null
   }
 
   // 3. Drawer Type / Drawer Material defaults when hidden

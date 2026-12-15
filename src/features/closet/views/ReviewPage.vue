@@ -15,6 +15,7 @@ import {
   getFilteredDoorTypes,
   hasCabinetsWithDoors,
   hasCustomParts,
+  hasGlassDoorCabinets,
   resolveAutoCustomPartGrain,
   resolveAutoDoorGrain,
   validateFormCompleteness,
@@ -104,6 +105,17 @@ function syncMaterialDefaultsAndConstraints() {
       if (expectedPartGrain && closet.materials?.custom_part_grain?.id !== expectedPartGrain.id) {
         patch.custom_part_grain = expectedPartGrain;
       }
+    }
+  }
+
+  // Ensure Glass Door Grain stays auto-synced when Glass Door Color is present
+  if (hasGlassDoorCabinets(closet.towers) && closet.materials?.glass_door_material_colors) {
+    const expectedGlassGrain = resolveAutoDoorGrain(
+      closet.materials.glass_door_material_colors,
+      closet.roomComponents?.grains || []
+    );
+    if (expectedGlassGrain && closet.materials?.glass_door_grain?.id !== expectedGlassGrain.id) {
+      patch.glass_door_grain = expectedGlassGrain;
     }
   }
 

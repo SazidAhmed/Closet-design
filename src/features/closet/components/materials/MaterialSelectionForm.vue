@@ -75,6 +75,9 @@ const filteredCustomPartColors = computed(() =>
 const autoDoorGrain = computed(() =>
   resolveAutoDoorGrain(props.materials?.door_finish_material_colors, props.roomComponents?.grains || [])
 );
+const autoGlassDoorGrain = computed(() =>
+  resolveAutoDoorGrain(props.materials?.glass_door_material_colors, props.roomComponents?.grains || [])
+);
 const autoCustomPartGrain = computed(() =>
   resolveAutoCustomPartGrain(props.materials?.custom_part_material_color, props.materials?.custom_part_material)
 );
@@ -163,7 +166,14 @@ function handleGlassDoorMaterialUpdate(glassDoorMaterial: any) {
     update('glass_or_mirror', null);
     update('glass_mirror_type', null);
     update('glass_door_material_colors', null);
+    update('glass_door_grain', null);
   }
+}
+
+function handleGlassDoorMaterialColorUpdate(color: any) {
+  update('glass_door_material_colors', color);
+  const grain = resolveAutoDoorGrain(color, props.roomComponents?.grains || []);
+  update('glass_door_grain', grain);
 }
 
 function handleDrawerMaterialUpdate(values: any[]) {
@@ -267,7 +277,7 @@ function handleCustomPartMaterialColorUpdate(color: any) {
 
       <SelectComponent
         :model-value="materials?.glass_door_material_colors"
-        @update:model-value="(val) => update('glass_door_material_colors', val)"
+        @update:model-value="handleGlassDoorMaterialColorUpdate"
         :options="filteredGlassDoorColors"
         label="Glass Door Color"
         :is-child="true"
@@ -279,6 +289,13 @@ function handleCustomPartMaterialColorUpdate(color: any) {
             }
           }
         "
+      />
+
+      <!-- Read-only informational Glass Door Grain field -->
+      <ReadOnlyGrainField
+        v-if="materials?.glass_door_material_colors"
+        label="Glass Door Grain"
+        :grain="materials?.glass_door_grain || autoGlassDoorGrain"
       />
     </template>
 

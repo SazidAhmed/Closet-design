@@ -263,6 +263,15 @@ describe('Material Selection Logic', () => {
       expect(patch.glass_door_materials).toBeUndefined()
       expect(patch.glass_or_mirror).toBeUndefined()
       expect(patch.glass_door_material_colors).toBeUndefined()
+      expect(patch.glass_door_grain).toBeUndefined()
+
+      // Stale glass door grain is cleared when glass door cabinets are absent
+      const staleGlassPatch = computeHiddenMaterialDefaultsPatch(
+        { glass_door_grain: { id: 2, title: 'Vertical' } },
+        openClosetTowers,
+        roomComponents,
+      )
+      expect(staleGlassPatch.glass_door_grain).toBeNull()
 
       // When user later adds a door cabinet, auto-applied door defaults clear for explicit selection
       const withDoorTowers = [{ id: 't1', doorMode: 'with_doors', isGlassDoor: false, categoryCode: 'CAS', accessories: [] }]

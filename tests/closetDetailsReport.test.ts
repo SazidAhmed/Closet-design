@@ -408,4 +408,69 @@ describe('ReviewPage Action Buttons Gating', () => {
     expect(withCustomParts.text()).toContain('Custom Parts Material')
     expect(withCustomParts.text()).toContain('Custom Parts Material Color')
   })
+
+  it('renders Glass Door Grain below Glass Door Color and auto-selects N/A or Vertical based on color has_grain', async () => {
+    const { default: MaterialSelectionForm } = await import(
+      '../src/features/closet/components/materials/MaterialSelectionForm.vue'
+    )
+
+    const roomComponents = {
+      box_materials: [{ id: 1, title: 'White Plywood' }],
+      box_material_colors: [],
+      door_finish_materials: [{ id: 45, door_type_id: 7, title: 'Shinoki Glass Door' }],
+      door_finish_material_colors: [
+        { id: 901, door_finish_material_id: 45, color: 'Frozen Walnut', has_grain: 1 },
+        { id: 902, door_finish_material_id: 45, color: 'Arena HG', has_grain: 0 },
+      ],
+      grains: [
+        { id: 1, title: 'N/A' },
+        { id: 2, title: 'Vertical' },
+      ],
+      closet_rod_styles: [{ id: 2, title: 'Matte Chrome' }],
+    }
+
+    const glassTower = [{ id: 'g1', label: 'Shelves 1', doorMode: 'with_doors', isGlassDoor: true, categoryCode: 'CAS' }]
+    const baseStubs = {
+      HierarchicalMaterialSelector: true,
+      SelectComponent: { props: ['label'], template: '<div class="mock-select">{{ label }}</div>' },
+      GlassMirrorTypeSelector: true,
+      MultiLevelSelectComponent: true,
+      ReadOnlyGrainField: {
+        props: ['label', 'grain'],
+        template: '<div class="mock-grain" :data-label="label">{{ label }}: {{ grain?.title }}</div>',
+      },
+    }
+
+    const verticalWrapper = mount(MaterialSelectionForm, {
+      global: { stubs: baseStubs },
+      props: {
+        towers: glassTower,
+        roomComponents,
+        materials: {
+          glass_door_materials: { id: 45, title: 'Shinoki Glass Door' },
+          glass_door_material_colors: { id: 901, color: 'Frozen Walnut', has_grain: 1 },
+        },
+      },
+    })
+    const verticalGrain = verticalWrapper.find('[data-label="Glass Door Grain"]')
+    expect(verticalGrain.exists()).toBe(true)
+    expect(verticalGrain.text()).toContain('Glass Door Grain: Vertical')
+    const html = verticalWrapper.html()
+    expect(html.indexOf('Glass Door Grain')).toBeGreaterThan(html.indexOf('Glass Door Color'))
+
+    const naWrapper = mount(MaterialSelectionForm, {
+      global: { stubs: baseStubs },
+      props: {
+        towers: glassTower,
+        roomComponents,
+        materials: {
+          glass_door_materials: { id: 45, title: 'Shinoki Glass Door' },
+          glass_door_material_colors: { id: 902, color: 'Arena HG', has_grain: 0 },
+        },
+      },
+    })
+    const naGrain = naWrapper.find('[data-label="Glass Door Grain"]')
+    expect(naGrain.exists()).toBe(true)
+    expect(naGrain.text()).toContain('Glass Door Grain: N/A')
+  })
 })

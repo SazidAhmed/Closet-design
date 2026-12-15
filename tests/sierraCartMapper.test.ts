@@ -4,6 +4,8 @@ import ClosetService from '../src/services/ClosetService'
 import {
   buildCabinetPricingRequest,
   buildCustomPartPricingRequest,
+  buildSierraCabinetCartItem,
+  buildSierraRoomMaterials,
   extractCabinetPriceFromResponse,
   extractCustomPartPriceFromResponse,
   mergeClosetIntoCartSnapshot,
@@ -24,6 +26,7 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     glass_or_mirror: { id: 'glass', key: 'glass', title: 'Glass' },
     glass_mirror_type: { id: 'clear', key: 'clear', title: 'Clear' },
     glass_door_material_colors: { id: 874, color: '1021 Clear Anodized', has_grain: 0 },
+    glass_door_grain: { id: 1, title: 'N/A' },
     drawer_types: { id: 8, title: 'Blum Undermount Melamine' },
     drawer_materials: { id: 30, title: 'White Melamine' },
     closet_rod_style: { id: 2, title: 'Matte Chrome', image: null },
@@ -110,6 +113,56 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     expect(req.glass_mirror_type).toBe('clear')
     expect(req.cabinet_option).toBe('Right Hinge')
     expect(req.closet_rod_style_id).toBeNull()
+
+    const grainedGlassMaterials = {
+      ...sampleMaterials,
+      glass_door_materials: { id: 45, title: 'Shinoki Glass Door' },
+      glass_door_material_colors: { id: 901, color: 'Frozen Walnut', has_grain: 1 },
+      glass_door_grain: { id: 2, title: 'Vertical' },
+    }
+    const grainedReq = buildCabinetPricingRequest({
+      tower,
+      cabinetId: 3665,
+      materials: grainedGlassMaterials,
+      width: 15,
+      height: 84,
+      depth: 23,
+    })
+    expect(grainedReq.door_grain_id).toBe(2)
+
+    const roomMaterials = buildSierraRoomMaterials(grainedGlassMaterials, [tower])
+    expect(roomMaterials.grains).toEqual({ id: 2, title: 'Vertical' })
+
+    const cartItem = buildSierraCabinetCartItem({
+      tower,
+      catalog: null,
+      cabinet: {
+        id: 3665,
+        code: 'CAS158423',
+        width: 15,
+        height: 84,
+        depth: 23,
+        minW: 13,
+        maxW: 16,
+        minH: 80,
+        maxH: 85,
+        minD: 23,
+        maxD: 23,
+        boxOptions: [2],
+        numberOfShelves: 7,
+        numOfDrawers: 0,
+        numOfRollouts: 0,
+        basePrice: '450.00',
+      },
+      materials: grainedGlassMaterials,
+      price: 500,
+      width: 15,
+      height: 84,
+      depth: 23,
+      orderId: 'ord-1',
+      roomId: 'room-1',
+    })
+    expect(cartItem.roomMaterials.grains).toEqual({ id: 2, title: 'Vertical' })
   })
 
   it('extracts auto_pricing first and falls back to prices array', () => {

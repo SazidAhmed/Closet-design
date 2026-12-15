@@ -131,6 +131,9 @@ function buildMaterialsSummary(materials: any, towers: Tower[]): ClosetDetailsMa
     if (materials.glass_door_material_colors) {
       rows.push({ label: 'Glass Door Color', value: getTitle(materials.glass_door_material_colors) });
     }
+    if (materials.glass_door_grain) {
+      rows.push({ label: 'Glass Door Grain', value: getTitle(materials.glass_door_grain) });
+    }
   }
 
   if (hasDrawerCabinets(towers)) {

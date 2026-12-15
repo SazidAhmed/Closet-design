@@ -48,6 +48,7 @@ export type RoomMaterials = {
   grains: any | null
   glass_door_materials: any | null
   glass_door_material_colors: any | null
+  glass_door_grain: any | null
   drawer_types: any | null
   drawer_materials: any | null
   closet_rod_style: any | null
@@ -101,6 +102,7 @@ export function createDefaultRoomMaterials(): RoomMaterials {
     grains: null,
     glass_door_materials: null,
     glass_door_material_colors: null,
+    glass_door_grain: null,
     drawer_types: null,
     drawer_materials: null,
     closet_rod_style: null,
