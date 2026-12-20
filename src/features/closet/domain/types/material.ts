@@ -46,6 +46,7 @@ export type RoomMaterials = {
   glass_mirror_type: any | null
   door_finish_material_colors: any | null
   grains: any | null
+  glass_door_type: any | null
   glass_door_materials: any | null
   glass_door_material_colors: any | null
   glass_door_grain: any | null
@@ -100,6 +101,7 @@ export function createDefaultRoomMaterials(): RoomMaterials {
     glass_mirror_type: null,
     door_finish_material_colors: null,
     grains: null,
+    glass_door_type: null,
     glass_door_materials: null,
     glass_door_material_colors: null,
     glass_door_grain: null,

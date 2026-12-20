@@ -547,6 +547,7 @@ export function createDefaultMaterialStructure() {
     glass_mirror_type: null,
     door_finish_material_colors: null,
     grains: null,
+    glass_door_type: null,
     glass_door_materials: null,
     glass_door_material_colors: null,
     glass_door_grain: null,
@@ -557,6 +558,11 @@ export function createDefaultMaterialStructure() {
     custom_part_material_color: null,
     custom_part_grain: null,
   }
+}
+
+export function resolveAutoGlassDoorType(allDoorTypes: any[] = []): any {
+  const matched = findByTitleOrId(allDoorTypes, 'Glass Doors', MATERIAL_IDS.GLASS_DOOR_TYPE_ID)
+  return matched || { id: MATERIAL_IDS.GLASS_DOOR_TYPE_ID, title: 'Glass Doors' }
 }
 
 function findByTitleOrId(list: any[], title: string, fallbackId?: number) {
@@ -588,18 +594,21 @@ export function computeHiddenMaterialDefaultsPatch(
   const closetRodVisible = hasClosetRodCabinets(towers, catalogCategories)
   const customPartsVisible = hasCustomParts(towers)
 
+  const glassDoorType = glassVisible ? resolveAutoGlassDoorType(roomComponents.door_types) : null
+
   // 1. Door Type / Material / Color / Grain defaults when hidden
   if (!doorsVisible) {
-    const slabType =
+    const slabTypeForMat =
       findByTitleOrId(roomComponents.door_types, HIDDEN_MATERIAL_DEFAULTS.DOOR_TYPE_TITLE, MATERIAL_IDS.SLAB_DOOR_TYPE_ID) ||
       { id: MATERIAL_IDS.SLAB_DOOR_TYPE_ID, title: HIDDEN_MATERIAL_DEFAULTS.DOOR_TYPE_TITLE }
+    const defaultDoorType = slabTypeForMat
 
     const melamineMat =
       (roomComponents.door_finish_materials || []).find(
         (m: any) =>
-          m.door_type_id === slabType.id &&
+          m.door_type_id === slabTypeForMat.id &&
           String(m.title || '').trim().toLowerCase() === HIDDEN_MATERIAL_DEFAULTS.DOOR_MATERIAL_TITLE.toLowerCase(),
-      ) || { id: 1, title: HIDDEN_MATERIAL_DEFAULTS.DOOR_MATERIAL_TITLE, door_type_id: slabType.id }
+      ) || { id: 1, title: HIDDEN_MATERIAL_DEFAULTS.DOOR_MATERIAL_TITLE, door_type_id: slabTypeForMat.id }
 
     const rawWhiteColor =
       getFilteredDoorMaterialColors(melamineMat, roomComponents).find(
@@ -615,7 +624,7 @@ export function computeHiddenMaterialDefaultsPatch(
       findByTitleOrId(roomComponents.grains, HIDDEN_MATERIAL_DEFAULTS.DOOR_GRAIN_TITLE, GRAIN_IDS.N_A) ||
       { id: GRAIN_IDS.N_A, title: HIDDEN_MATERIAL_DEFAULTS.DOOR_GRAIN_TITLE }
 
-    if (materials?.door_types?.id !== slabType.id) patch.door_types = slabType
+    if (materials?.door_types?.id !== defaultDoorType.id) patch.door_types = defaultDoorType
     if (materials?.door_finish_materials?.id !== melamineMat.id) patch.door_finish_materials = melamineMat
     if (materials?.door_finish_material_colors?.id !== whiteColor.id) patch.door_finish_material_colors = whiteColor
     if (materials?.grains?.id !== naGrain.id) patch.grains = naGrain
@@ -628,8 +637,13 @@ export function computeHiddenMaterialDefaultsPatch(
     patch._autoDoorDefaults = false
   }
 
-  // 2. Glass Door fields: no default chosen in background when hidden
-  if (!glassVisible) {
+  // 2. Glass Door fields: auto-set Glass Doors door type when visible, clear when hidden
+  if (glassVisible && glassDoorType) {
+    if (materials?.glass_door_type?.id !== glassDoorType.id) {
+      patch.glass_door_type = glassDoorType
+    }
+  } else if (!glassVisible) {
+    if (materials?.glass_door_type) patch.glass_door_type = null
     if (materials?.glass_door_materials) patch.glass_door_materials = null
     if (materials?.glass_or_mirror) patch.glass_or_mirror = null
     if (materials?.glass_mirror_type) patch.glass_mirror_type = null

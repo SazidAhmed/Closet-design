@@ -279,7 +279,7 @@ describe('Material Selection Logic', () => {
 
     it('populates background defaults for hidden Door and Drawer dropdowns without defaulting Glass Door fields', () => {
       const roomComponents = {
-        door_types: [{ id: 1, title: 'Slab' }, { id: 2, title: 'Cava Shaker' }],
+        door_types: [{ id: 1, title: 'Slab' }, { id: 2, title: 'Cava Shaker' }, { id: 7, title: 'Glass Doors' }],
         door_finish_materials: [{ id: 1, door_type_id: 1, title: 'Melamine' }],
         door_finish_material_colors: [{ id: 1177, door_finish_material_id: 1, color: 'White Melamine', has_grain: 0 }],
         grains: [{ id: 1, title: 'N/A' }, { id: 2, title: 'Vertical' }],
@@ -295,17 +295,26 @@ describe('Material Selection Logic', () => {
       expect(patch.grains?.title).toBe('N/A')
       expect(patch.drawer_types?.title).toBe('Blum Undermount Melamine')
       expect(patch.drawer_materials?.title).toBe('White Melamine')
+      expect(patch.glass_door_type).toBeUndefined()
       expect(patch.glass_door_materials).toBeUndefined()
       expect(patch.glass_or_mirror).toBeUndefined()
       expect(patch.glass_door_material_colors).toBeUndefined()
       expect(patch.glass_door_grain).toBeUndefined()
 
-      // Stale glass door grain is cleared when glass door cabinets are absent
+      // When glass door cabinets are present (no regular door cabinets), glass_door_type defaults to Glass Doors
+      // while hidden regular door_types stays Slab (consistent with Melamine/White Melamine defaults)
+      const glassOnlyTowers = [{ id: 'g1', doorMode: 'with_doors', isGlassDoor: true, categoryCode: 'CAS', accessories: [] }]
+      const glassPatch = computeHiddenMaterialDefaultsPatch({}, glassOnlyTowers, roomComponents)
+      expect(glassPatch.door_types?.title).toBe('Slab')
+      expect(glassPatch.glass_door_type).toEqual({ id: 7, title: 'Glass Doors' })
+
+      // Stale glass door fields are cleared when glass door cabinets are absent
       const staleGlassPatch = computeHiddenMaterialDefaultsPatch(
-        { glass_door_grain: { id: 2, title: 'Vertical' } },
+        { glass_door_type: { id: 7, title: 'Glass Doors' }, glass_door_grain: { id: 2, title: 'Vertical' } },
         openClosetTowers,
         roomComponents,
       )
+      expect(staleGlassPatch.glass_door_type).toBeNull()
       expect(staleGlassPatch.glass_door_grain).toBeNull()
 
       // When user later adds a door cabinet, auto-applied door defaults clear for explicit selection

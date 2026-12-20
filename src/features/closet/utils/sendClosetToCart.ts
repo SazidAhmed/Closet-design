@@ -17,6 +17,7 @@ import {
   isTowerCabinet,
   isUnplacedPlaceholderTower,
   mergeClosetIntoCartSnapshot,
+  type SierraRoomMergeInput,
 } from '../domain/sierraCartMapper';
 import type { Tower } from '../domain/types/tower';
 import { resolveCustomPartSizeConstraint } from '../../../composables/useMaterialHelpers';
@@ -24,6 +25,7 @@ import { resolveCustomPartSizeConstraint } from '../../../composables/useMateria
 export type SendClosetToCartResult = {
   orderId: string;
   roomId: string;
+  roomCount: number;
   itemCount: number;
   totalPrice: number;
   cartUrl: string;
@@ -80,7 +82,10 @@ export async function sendClosetToCart(params: {
 
   const draftOrderId = 'pending-order';
   const draftRoomId = 'pending-room';
-  const cartItems: Array<Record<string, any>> = [];
+  const regularItems: Array<Record<string, any>> = [];
+  const glassItems: Array<Record<string, any>> = [];
+  const regularTowers: Tower[] = [];
+  const glassTowers: Tower[] = [];
 
   for (const rawTower of towers) {
     // Work on a shallow copy so refresh helpers never mutate unexpected refs if not needed
@@ -148,7 +153,12 @@ export async function sendClosetToCart(params: {
         );
       }
 
-      cartItems.push(
+      const isGlassCabinet = tower.doorMode === 'with_doors' && Boolean(tower.isGlassDoor);
+      const targetItems = isGlassCabinet ? glassItems : regularItems;
+      const targetTowers = isGlassCabinet ? glassTowers : regularTowers;
+
+      targetTowers.push(tower);
+      targetItems.push(
         buildSierraCabinetCartItem({
           tower,
           catalog,
@@ -225,7 +235,12 @@ export async function sendClosetToCart(params: {
             );
           }
 
-          cartItems.push(
+          regularTowers.push({
+            ...tower,
+            isGlassDoor: false,
+            doorMode: 'without_doors',
+          });
+          regularItems.push(
             buildSierraCabinetCartItem({
               tower,
               catalog: bridgeResolved.catalog,
@@ -280,7 +295,8 @@ export async function sendClosetToCart(params: {
         throw new Error(`Unable to calculate a valid price for custom part "${matchedPart.title}".`);
       }
 
-      cartItems.push(
+      regularTowers.push(effectivePartTower);
+      regularItems.push(
         buildSierraCustomPartCartItem({
           tower: effectivePartTower,
           partDef: matchedPart,
@@ -295,20 +311,54 @@ export async function sendClosetToCart(params: {
     }
   }
 
-  const roomMaterials = buildSierraRoomMaterials(params.materials, towers);
+  const baseRoomName =
+    (params.roomName || params.closetName || params.orderName || 'Closet').trim() || 'Closet';
+
+  const roomsPayload: SierraRoomMergeInput[] = [];
+  if (regularItems.length > 0 && glassItems.length > 0) {
+    roomsPayload.push(
+      {
+        key: 'regular',
+        name: `${baseRoomName} - Regular Cabinets`,
+        roomMaterials: buildSierraRoomMaterials(params.materials, regularTowers),
+        items: regularItems,
+      },
+      {
+        key: 'glass',
+        name: `${baseRoomName} - Glass Door Cabinets`,
+        roomMaterials: buildSierraRoomMaterials(params.materials, glassTowers),
+        items: glassItems,
+      },
+    );
+  } else if (glassItems.length > 0) {
+    roomsPayload.push({
+      key: 'glass',
+      name: baseRoomName,
+      roomMaterials: buildSierraRoomMaterials(params.materials, glassTowers),
+      items: glassItems,
+    });
+  } else {
+    roomsPayload.push({
+      key: 'regular',
+      name: baseRoomName,
+      roomMaterials: buildSierraRoomMaterials(params.materials, regularTowers),
+      items: regularItems,
+    });
+  }
+
+  const allItems = [...regularItems, ...glassItems];
   const currentSnapshot = await ClosetService.getCartSnapshot();
   const mergedSnapshot = mergeClosetIntoCartSnapshot(currentSnapshot, {
     closetId: params.closetId,
     orderName: params.orderName || params.closetName,
-    roomName: params.roomName || params.closetName,
+    roomName: baseRoomName,
     closetName: params.closetName,
-    roomMaterials,
-    items: cartItems,
+    rooms: roomsPayload,
   });
 
   await ClosetService.saveCartSnapshot(mergedSnapshot);
 
-  const totalPrice = cartItems.reduce(
+  const totalPrice = allItems.reduce(
     (sum, item) => sum + Number(item.lineSubtotal ?? item.price ?? 0),
     0,
   );
@@ -316,7 +366,8 @@ export async function sendClosetToCart(params: {
   return {
     orderId: mergedSnapshot.currentOrderId,
     roomId: mergedSnapshot.selectedRoomId,
-    itemCount: cartItems.length,
+    roomCount: roomsPayload.length,
+    itemCount: allItems.length,
     totalPrice: Math.round(totalPrice * 100) / 100,
     cartUrl: resolveSierraCartUrl(),
   };

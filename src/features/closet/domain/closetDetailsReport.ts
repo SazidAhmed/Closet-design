@@ -127,6 +127,10 @@ function buildMaterialsSummary(
   }
 
   if (hasGlassDoorCabinets(towers)) {
+    rows.push({
+      label: hasCabinetsWithDoors(towers) ? 'Glass Door Type' : 'Door Type',
+      value: getTitle(materials.glass_door_type) || 'Glass Doors',
+    });
     if (materials.glass_door_materials) {
       rows.push({ label: 'Glass Door Material', value: getTitle(materials.glass_door_materials) });
     }

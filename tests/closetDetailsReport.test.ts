@@ -495,6 +495,11 @@ describe('ReviewPage Action Buttons Gating', () => {
         },
       },
     })
+    const glassDoorTypeField = verticalWrapper.find('[data-testid="glass-door-type-field"]')
+    expect(glassDoorTypeField.exists()).toBe(true)
+    expect(glassDoorTypeField.text()).toContain('Door Type')
+    expect(glassDoorTypeField.text()).toContain('Glass Doors')
+
     const verticalGrain = verticalWrapper.find('[data-label="Glass Door Grain"]')
     expect(verticalGrain.exists()).toBe(true)
     expect(verticalGrain.text()).toContain('Glass Door Grain: Vertical')

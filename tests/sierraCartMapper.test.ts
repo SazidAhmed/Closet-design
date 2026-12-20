@@ -470,4 +470,149 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     expect(savedCartItem?.lineSubtotal).toBe(200)
     expect(savedCartItem?.dimensions?.height).toBe('96.0000')
   })
+
+  it('creates 2 separate rooms (Regular Cabinets and Glass Door Cabinets) when both regular and glass door cabinets exist', async () => {
+    const catalogCategories: ClosetCatalogCategory[] = [
+      {
+        doorMode: 'with_doors',
+        categoryCode: 'CAS',
+        categoryName: 'Shelves',
+        catalogs: [
+          {
+            catalogId: 190,
+            code: 'CAS128423-429623',
+            minW: 12,
+            maxW: 42,
+            minD: 23,
+            maxD: 23,
+            minH: 84,
+            maxH: 96,
+            cabinets: [
+              {
+                id: 3665,
+                code: 'CAS308423',
+                description: 'Shelves With Doors',
+                width: 30,
+                height: 84,
+                depth: 23,
+                minW: 24,
+                maxW: 36,
+                minH: 80,
+                maxH: 85,
+                minD: 23,
+                maxD: 23,
+                boxOptions: [2],
+                numberOfShelves: 7,
+                numOfDrawers: 0,
+                numOfRollouts: 0,
+                basePrice: '450',
+              },
+            ],
+          },
+        ],
+      },
+    ]
+
+    const mixedMaterials = {
+      ...sampleMaterials,
+      glass_door_materials: { id: 45, title: 'Shinoki Glass Door' },
+      glass_door_material_colors: { id: 901, color: 'Frozen Walnut', has_grain: 1 },
+      glass_door_grain: { id: 2, title: 'Vertical' },
+      glass_or_mirror: { id: 'glass', key: 'glass', title: 'Glass' },
+      glass_mirror_type: { id: 'frosted', key: 'frosted', title: 'Frosted' },
+    }
+
+    vi.spyOn(ClosetService, 'getCabinetPrice')
+      .mockResolvedValueOnce({ auto_pricing: [{ code: 'CAS308423', new_cabinet_price: '500.00' }] })
+      .mockResolvedValueOnce({ auto_pricing: [{ code: 'CAS308423', new_cabinet_price: '400.00' }] })
+
+    vi.spyOn(ClosetService, 'getCartSnapshot').mockResolvedValue({
+      cart: [],
+      orders: {},
+      currentOrderId: null,
+    })
+    const saveCartSpy = vi.spyOn(ClosetService, 'saveCartSnapshot').mockResolvedValue({ success: true })
+
+    const towers: Tower[] = [
+      {
+        id: 'glass-cab',
+        label: 'Shelves 1',
+        doorMode: 'with_doors',
+        isGlassDoor: true,
+        categoryCode: 'CAS',
+        catalogId: 190,
+        cabinetId: 3665,
+        cabinetCode: 'CAS308423',
+        width: 30,
+        height: 84,
+        depth: 23,
+        doorCount: 2,
+        accessories: [],
+      },
+      {
+        id: 'reg-cab',
+        label: 'Shelves 2',
+        doorMode: 'with_doors',
+        isGlassDoor: false,
+        categoryCode: 'CAS',
+        catalogId: 190,
+        cabinetId: 3665,
+        cabinetCode: 'CAS308423',
+        width: 24,
+        height: 84,
+        depth: 23,
+        doorCount: 1,
+        doorHinge: 'left',
+        accessories: [],
+      },
+    ]
+
+    const result = await sendClosetToCart({
+      closetId: 'closet-mixed',
+      orderName: 'Closet Title',
+      roomName: 'Closet Title',
+      closetName: 'Closet Title',
+      towers,
+      materials: mixedMaterials,
+      catalogCategories,
+      customParts: [],
+    })
+
+    expect(result.roomCount).toBe(2)
+    expect(result.itemCount).toBe(2)
+    expect(result.totalPrice).toBe(900)
+
+    const savedPayload = saveCartSpy.mock.calls[0]?.[0]
+    const order = savedPayload?.orders?.[result.orderId]
+    const roomEntries = Object.values(order?.rooms || {}) as any[]
+    expect(roomEntries).toHaveLength(2)
+
+    const regularRoom = roomEntries.find((r) => r.name === 'Closet Title - Regular Cabinets')
+    const glassRoom = roomEntries.find((r) => r.name === 'Closet Title - Glass Door Cabinets')
+    expect(regularRoom).toBeDefined()
+    expect(glassRoom).toBeDefined()
+
+    // Regular room has regular door materials and no glass fields
+    expect(regularRoom.materials.door_types).toEqual({ id: 1, title: 'Slab' })
+    expect(regularRoom.materials.door_finish_materials).toEqual({ id: 1, title: 'Melamine' })
+    expect(regularRoom.materials.grains).toEqual({ id: 1, title: 'N/A' })
+    expect(regularRoom.materials.glass_or_mirror).toBeNull()
+    expect(regularRoom.materials.glass_door_materials).toBeNull()
+
+    // Glass room has glass door materials mapped as door_types / door_finish_* / grains
+    expect(glassRoom.materials.door_types).toEqual({ id: 7, title: 'Glass Doors' })
+    expect(glassRoom.materials.door_finish_materials).toEqual({ id: 45, title: 'Shinoki Glass Door' })
+    expect(glassRoom.materials.door_finish_material_colors).toEqual({ id: 901, color: 'Frozen Walnut', has_grain: 1 })
+    expect(glassRoom.materials.grains).toEqual({ id: 2, title: 'Vertical' })
+    expect(glassRoom.materials.glass_or_mirror).toEqual({ id: 'glass', key: 'glass', title: 'Glass' })
+    expect(glassRoom.materials.glass_mirror_type).toEqual({ id: 'frosted', key: 'frosted', title: 'Frosted' })
+
+    // Cart items are placed into their respective rooms
+    const savedRegularItem = savedPayload?.cart?.find((i: any) => i.closetTowerId === 'reg-cab')
+    const savedGlassItem = savedPayload?.cart?.find((i: any) => i.closetTowerId === 'glass-cab')
+    expect(savedRegularItem?.orderId).toBe(result.orderId)
+    expect(savedRegularItem?.roomId).toBe(regularRoom.id)
+    expect(savedGlassItem?.orderId).toBe(result.orderId)
+    expect(savedGlassItem?.roomId).toBe(glassRoom.id)
+  })
 })

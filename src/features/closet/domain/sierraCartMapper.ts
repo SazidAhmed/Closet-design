@@ -106,14 +106,15 @@ function resolveGlassDoorGrain(materials: any): any {
 }
 
 export function buildSierraRoomMaterials(materials: any, towers: Tower[] = []): Record<string, any> {
-  const glassOnly = hasGlassDoorCabinets(towers) && !hasCabinetsWithDoors(towers);
+  const hasGlass = hasGlassDoorCabinets(towers);
+  const glassOnly = hasGlass && !hasCabinetsWithDoors(towers);
 
   return {
     box_materials: materials?.box_materials || null,
     box_material_colors: materials?.box_material_colors || null,
     door_types:
-      glassOnly && materials?.glass_door_materials
-        ? { id: MATERIAL_IDS.GLASS_DOOR_TYPE_ID, title: 'Glass Doors' }
+      glassOnly
+        ? materials?.glass_door_type || { id: MATERIAL_IDS.GLASS_DOOR_TYPE_ID, title: 'Glass Doors' }
         : materials?.door_types || null,
     door_finish_materials:
       glassOnly && materials?.glass_door_materials
@@ -127,11 +128,11 @@ export function buildSierraRoomMaterials(materials: any, towers: Tower[] = []): 
       glassOnly
         ? resolveGlassDoorGrain(materials)
         : materials?.grains || null,
-    glass_or_mirror: materials?.glass_or_mirror || null,
-    glass_mirror_type: materials?.glass_mirror_type || null,
-    glass_door_materials: materials?.glass_door_materials || null,
-    glass_door_material_colors: materials?.glass_door_material_colors || null,
-    glass_door_grain: materials?.glass_door_grain || null,
+    glass_or_mirror: hasGlass ? materials?.glass_or_mirror || null : null,
+    glass_mirror_type: hasGlass ? materials?.glass_mirror_type || null : null,
+    glass_door_materials: hasGlass ? materials?.glass_door_materials || null : null,
+    glass_door_material_colors: hasGlass ? materials?.glass_door_material_colors || null : null,
+    glass_door_grain: hasGlass ? materials?.glass_door_grain || null : null,
     drawer_types: materials?.drawer_types || null,
     drawer_materials: materials?.drawer_materials || null,
     closet_rod_style: materials?.closet_rod_style || null,
@@ -148,10 +149,15 @@ function buildItemRoomMaterials(materials: any, useGlassDoor: boolean): Record<s
   if (useGlassDoor) {
     return {
       ...buildSierraRoomMaterials(materials, []),
-      door_types: { id: MATERIAL_IDS.GLASS_DOOR_TYPE_ID, title: 'Glass Doors' },
+      door_types: materials?.glass_door_type || { id: MATERIAL_IDS.GLASS_DOOR_TYPE_ID, title: 'Glass Doors' },
       door_finish_materials: materials?.glass_door_materials || null,
       door_finish_material_colors: materials?.glass_door_material_colors || null,
       grains: resolveGlassDoorGrain(materials),
+      glass_or_mirror: materials?.glass_or_mirror || null,
+      glass_mirror_type: materials?.glass_mirror_type || null,
+      glass_door_materials: materials?.glass_door_materials || null,
+      glass_door_material_colors: materials?.glass_door_material_colors || null,
+      glass_door_grain: materials?.glass_door_grain || null,
     };
   }
   return buildSierraRoomMaterials(materials, []);
@@ -448,6 +454,13 @@ function createUuid(): string {
   return `order-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export type SierraRoomMergeInput = {
+  key?: string;
+  name: string;
+  roomMaterials: Record<string, any>;
+  items: Array<Record<string, any>>;
+};
+
 export function mergeClosetIntoCartSnapshot(
   snapshot: any,
   params: {
@@ -455,8 +468,9 @@ export function mergeClosetIntoCartSnapshot(
     orderName?: string;
     roomName?: string;
     closetName?: string;
-    roomMaterials: Record<string, any>;
-    items: Array<Record<string, any>>;
+    roomMaterials?: Record<string, any>;
+    items?: Array<Record<string, any>>;
+    rooms?: SierraRoomMergeInput[];
   },
 ): {
   cart: any[];
@@ -467,10 +481,20 @@ export function mergeClosetIntoCartSnapshot(
   selectedSearchType: string | null;
 } {
   const existingCart: any[] = Array.isArray(snapshot?.cart) ? [...snapshot.cart] : [];
-  const existingOrders: Record<string, any> =
-    snapshot?.orders && typeof snapshot.orders === 'object'
+  const rawOrders =
+    snapshot?.orders && typeof snapshot.orders === 'object' && !Array.isArray(snapshot.orders)
       ? JSON.parse(JSON.stringify(snapshot.orders))
       : {};
+  const existingOrders: Record<string, any> = {};
+  for (const [id, order] of Object.entries(rawOrders)) {
+    if (order && typeof order === 'object' && !Array.isArray(order)) {
+      const o = order as Record<string, any>;
+      existingOrders[id] = {
+        ...o,
+        rooms: o.rooms && typeof o.rooms === 'object' && !Array.isArray(o.rooms) ? o.rooms : {},
+      };
+    }
+  }
 
   // Always create a brand-new order in Sierra without mutating existing orders/rooms
   let targetOrderId = createUuid();
@@ -479,21 +503,56 @@ export function mergeClosetIntoCartSnapshot(
   }
 
   const nowIso = new Date().toISOString();
+  const baseTimestamp = Date.now();
   const resolvedOrderName = (params.orderName || params.closetName || 'Closet Order').trim() || 'Closet Order';
-  const resolvedRoomName = (params.roomName || params.closetName || resolvedOrderName || 'Closet').trim() || 'Closet';
-  const targetRoomId = `room-${Date.now()}`;
+  const defaultRoomName = (params.roomName || params.closetName || resolvedOrderName || 'Closet').trim() || 'Closet';
+
+  const inputRooms: SierraRoomMergeInput[] =
+    Array.isArray(params.rooms) && params.rooms.length > 0
+      ? params.rooms
+      : [
+          {
+            name: defaultRoomName,
+            roomMaterials: params.roomMaterials || {},
+            items: params.items || [],
+          },
+        ];
+
+  const roomsMap: Record<string, any> = {};
+  const stampedItems: any[] = [];
+  let primaryRoomId = '';
+  let itemOffset = 0;
+
+  inputRooms.forEach((roomSpec, roomIdx) => {
+    const suffix = roomSpec.key ? `-${roomSpec.key}` : inputRooms.length > 1 ? `-${roomIdx + 1}` : '';
+    const roomId = `room-${baseTimestamp}${suffix}`;
+    if (roomIdx === 0) {
+      primaryRoomId = roomId;
+    }
+
+    const roomName = (roomSpec.name || defaultRoomName).trim() || defaultRoomName;
+    roomsMap[roomId] = {
+      id: roomId,
+      name: roomName,
+      materials: roomSpec.roomMaterials || {},
+      source: 'closet-designer',
+    };
+
+    for (const item of roomSpec.items || []) {
+      stampedItems.push({
+        ...item,
+        id: baseTimestamp + itemOffset + Math.random(),
+        orderId: targetOrderId,
+        roomId,
+      });
+      itemOffset += 1;
+    }
+  });
 
   existingOrders[targetOrderId] = {
     id: targetOrderId,
     name: resolvedOrderName,
-    rooms: {
-      [targetRoomId]: {
-        id: targetRoomId,
-        name: resolvedRoomName,
-        materials: params.roomMaterials,
-        source: 'closet-designer',
-      },
-    },
+    rooms: roomsMap,
     series: { description: '' },
     customPart: '',
     createdAt: nowIso,
@@ -502,19 +561,11 @@ export function mergeClosetIntoCartSnapshot(
     closetId: params.closetId ?? null,
   };
 
-  const baseTimestamp = Date.now();
-  const stampedItems = params.items.map((item, idx) => ({
-    ...item,
-    id: baseTimestamp + idx + Math.random(),
-    orderId: targetOrderId,
-    roomId: targetRoomId,
-  }));
-
   return {
     cart: [...existingCart, ...stampedItems],
     orders: existingOrders,
     currentOrderId: targetOrderId,
-    selectedRoomId: targetRoomId,
+    selectedRoomId: primaryRoomId,
     selectedCatalog: null,
     selectedSearchType: null,
   };

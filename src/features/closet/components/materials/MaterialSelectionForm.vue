@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Label } from '@/components/ui/label';
 import { computed } from 'vue';
 import { toast } from 'vue-sonner';
 import HierarchicalMaterialSelector from './HierarchicalMaterialSelector.vue';
@@ -30,6 +31,7 @@ import {
   isDrawerTypeValid,
   resolveAutoCustomPartGrain,
   resolveAutoDoorGrain,
+  resolveAutoGlassDoorType,
   resolveCustomPartSizeConstraint,
 } from '@/composables/useMaterialHelpers';
 import { UI_CONSTANTS, VALIDATION_MESSAGES } from '../../domain/materials/materialConstants';
@@ -85,6 +87,9 @@ const filteredCustomPartColors = computed(() =>
 
 const autoDoorGrain = computed(() =>
   resolveAutoDoorGrain(props.materials?.door_finish_material_colors, props.roomComponents?.grains || [])
+);
+const autoGlassDoorType = computed(() =>
+  props.materials?.glass_door_type || resolveAutoGlassDoorType(props.roomComponents?.door_types || [])
 );
 const autoGlassDoorGrain = computed(() =>
   resolveAutoDoorGrain(props.materials?.glass_door_material_colors, props.roomComponents?.grains || [])
@@ -349,6 +354,46 @@ function handleCustomPartMaterialColorUpdate(color: any) {
 
     <!-- 6-8. Glass Door Section (only visible when glass door cabinets are present) -->
     <template v-if="showGlassDoorSection">
+      <!-- Auto-selected Glass Doors Door Type -->
+      <div class="w-full space-y-2" data-testid="glass-door-type-field">
+        <Label class="text-sm font-medium text-slate-200">{{ showDoorSection ? 'Glass Door Type' : 'Door Type' }}</Label>
+        <div
+          class="w-full min-h-[60px] flex items-center justify-between border border-slate-800/90 bg-slate-900/40 rounded-lg px-3 py-2 text-slate-100 select-none cursor-default"
+          aria-readonly="true"
+        >
+          <div class="flex items-center gap-3 px-2">
+            <img
+              v-if="autoGlassDoorType?.image"
+              :src="autoGlassDoorType.image"
+              :alt="autoGlassDoorType?.title || 'Glass Doors'"
+              class="w-12 h-12 object-cover rounded-md shadow-sm"
+            />
+            <div
+              v-else
+              class="w-12 h-12 rounded-md bg-slate-800/80 border border-slate-700/70 flex items-center justify-center flex-shrink-0"
+            >
+              <svg
+                class="w-6 h-6 text-sky-400"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+              >
+                <rect x="5" y="3" width="14" height="18" rx="1.5" />
+                <rect x="8" y="6" width="8" height="12" rx="0.5" opacity="0.55" />
+              </svg>
+            </div>
+            <div class="flex flex-col text-left h-12 justify-center">
+              <span class="font-medium text-base text-sky-400">{{ autoGlassDoorType?.title || 'Glass Doors' }}</span>
+              <span class="text-xs text-slate-400">Automatically selected for glass door cabinets</span>
+            </div>
+          </div>
+          <span class="text-[11px] uppercase tracking-wider font-medium text-slate-500 px-2">
+            Auto
+          </span>
+        </div>
+      </div>
+
       <SelectComponent
         :model-value="materials?.glass_door_materials"
         @update:model-value="handleGlassDoorMaterialUpdate"
