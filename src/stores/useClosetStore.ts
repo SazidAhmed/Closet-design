@@ -429,11 +429,19 @@ export const useClosetStore = defineStore('closet', {
       for (const tower of this.towers || []) {
         if (!tower?.partType || String(tower.partType).toLowerCase() === 'cabinet') continue
         const partTypeRaw = String(tower.partType || tower.label || '').trim().toLowerCase()
+        const targetTitle = partTypeRaw === 'l shape horizontal' ? 'l shape vertical' : partTypeRaw
         const matched = (this.customParts || []).find(
           (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw,
         )
         const pid = Number(matched?.id || 0)
         if (pid > 0) partIds.add(pid)
+        if (targetTitle !== partTypeRaw) {
+          const targetMatched = (this.customParts || []).find(
+            (p: any) => String(p?.title || '').trim().toLowerCase() === targetTitle,
+          )
+          const targetPid = Number(targetMatched?.id || 0)
+          if (targetPid > 0) partIds.add(targetPid)
+        }
       }
 
       if (partIds.size === 0) return this.customPartMaterialsByPartId

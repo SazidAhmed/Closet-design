@@ -207,9 +207,9 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     expect(req.parts_id).toBe('1')
     expect(req.material_id).toBe('21')
     expect(req.part_material_color_id).toBe('601')
-    expect(req.width).toBe('0.75')
+    expect(req.width).toBe('23')
     expect(req.height).toBe('84')
-    expect(req.depth).toBe('23')
+    expect(req.depth).toBe('0')
 
     expect(extractCustomPartPriceFromResponse({ part_prices: { final_price: 185 } })).toBe(185)
   })
@@ -463,12 +463,15 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
       customPartMaterials,
     })
 
-    expect(partPriceSpy).toHaveBeenCalledWith(expect.objectContaining({ height: '96' }))
+    expect(partPriceSpy).toHaveBeenCalledWith(expect.objectContaining({ width: '23', height: '96', depth: '0' }))
     expect(result.totalPrice).toBe(200)
     const savedCartItem = saveCartSpy.mock.calls[0]?.[0]?.cart?.[0]
     expect(savedCartItem?.quantity).toBe(2)
     expect(savedCartItem?.lineSubtotal).toBe(200)
+    expect(savedCartItem?.dimensions?.width).toBe('23.0000')
     expect(savedCartItem?.dimensions?.height).toBe('96.0000')
+    expect(savedCartItem?.dimensions?.depth).toBe('')
+    expect(savedCartItem?.dimensionVisibility).toEqual({ width: true, height: true, depth: false })
   })
 
   it('creates 2 separate rooms (Regular Cabinets and Glass Door Cabinets) when both regular and glass door cabinets exist', async () => {
@@ -614,5 +617,113 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     expect(savedRegularItem?.roomId).toBe(regularRoom.id)
     expect(savedGlassItem?.orderId).toBe(result.orderId)
     expect(savedGlassItem?.roomId).toBe(glassRoom.id)
+  })
+
+  it('maps Panel, Filler, Toe Kick, L Shape Vertical, and converts L Shape Horizontal -> L Shape Vertical when sending to Sierra cart', async () => {
+    const partPriceSpy = vi
+      .spyOn(ClosetService, 'getCustomPartPrice')
+      .mockResolvedValue({ part_prices: { final_price: 50, material_title: 'Zenit', part_material_color: 'Albero SM (NEW)' } })
+
+    vi.spyOn(ClosetService, 'getCartSnapshot').mockResolvedValue({
+      cart: [],
+      orders: {},
+      currentOrderId: null,
+    })
+    const saveCartSpy = vi.spyOn(ClosetService, 'saveCartSnapshot').mockResolvedValue({ success: true })
+
+    const customParts = [
+      { id: 1, title: 'Panel', has_width: 1, has_height: 1, has_depth: 0 },
+      { id: 2, title: 'Filler', has_width: 1, has_height: 1, has_depth: 0 },
+      { id: 3, title: 'Toe Kick', has_width: 1, has_height: 1, has_depth: 0 },
+      { id: 4, title: 'L Shape Vertical', has_width: 1, has_height: 1, has_depth: 1 },
+      { id: 5, title: 'L Shape Horizontal', has_width: 1, has_height: 1, has_depth: 1 },
+    ]
+
+    const towers: Tower[] = [
+      { id: 'p1', label: 'Panel 4', partType: 'panel', width: 0.75, height: 84, depth: 15, accessories: [] },
+      { id: 'f1', label: 'Filler 1', partType: 'filler', width: 3, height: 84, depth: 0.75, accessories: [] },
+      { id: 'tk1', label: 'Toe Kick 1', partType: 'toe kick', width: 30, height: 4.5, depth: 0.75, accessories: [] },
+      {
+        id: 'lv1',
+        label: 'L Shape Vertical 1',
+        partType: 'l shape vertical',
+        width: 3,
+        height: 84,
+        depth: 3,
+        orientation: 'right',
+        accessories: [],
+      },
+      {
+        id: 'lh1',
+        label: 'L Shape Horizontal 1',
+        partType: 'l shape horizontal',
+        width: 30,
+        height: 3,
+        depth: 3,
+        accessories: [],
+      },
+    ]
+
+    const result = await sendClosetToCart({
+      closetId: 'closet-map',
+      orderName: 'Mapped Order',
+      roomName: 'Mapped Closet',
+      closetName: 'Mapped Order',
+      towers,
+      materials: sampleMaterials,
+      catalogCategories: [],
+      customParts,
+    })
+
+    expect(result.itemCount).toBe(5)
+    expect(partPriceSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ parts_id: '1', part_title: 'Panel', width: '15', height: '84', depth: '0' }),
+    )
+    expect(partPriceSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ parts_id: '2', part_title: 'Filler', width: '3', height: '84', depth: '0' }),
+    )
+    expect(partPriceSpy).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ parts_id: '3', part_title: 'Toe Kick', width: '4.5', height: '30', depth: '0' }),
+    )
+    expect(partPriceSpy).toHaveBeenNthCalledWith(
+      4,
+      expect.objectContaining({ parts_id: '4', part_title: 'L Shape Vertical', width: '3', height: '84', depth: '3' }),
+    )
+    expect(partPriceSpy).toHaveBeenNthCalledWith(
+      5,
+      expect.objectContaining({ parts_id: '4', part_title: 'L Shape Vertical', width: '3', height: '30', depth: '3' }),
+    )
+
+    const cart = saveCartSpy.mock.calls[0]?.[0]?.cart || []
+    const panelItem = cart.find((i: any) => i.closetTowerId === 'p1')
+    const fillerItem = cart.find((i: any) => i.closetTowerId === 'f1')
+    const toeKickItem = cart.find((i: any) => i.closetTowerId === 'tk1')
+    const lVertItem = cart.find((i: any) => i.closetTowerId === 'lv1')
+    const lHorizConverted = cart.find((i: any) => i.closetTowerId === 'lh1')
+
+    expect(panelItem?.dimensions).toEqual({ width: '15.0000', height: '84.0000', depth: '' })
+    expect(panelItem?.dimensionVisibility).toEqual({ width: true, height: true, depth: false })
+
+    expect(fillerItem?.dimensions).toEqual({ width: '3.0000', height: '84.0000', depth: '' })
+    expect(fillerItem?.dimensionVisibility).toEqual({ width: true, height: true, depth: false })
+
+    expect(toeKickItem?.dimensions).toEqual({ width: '4.5000', height: '30.0000', depth: '' })
+    expect(toeKickItem?.dimensionVisibility).toEqual({ width: true, height: true, depth: false })
+
+    expect(lVertItem?.partId).toBe(4)
+    expect(lVertItem?.part?.title).toBe('L Shape Vertical')
+    expect(lVertItem?.dimensions).toEqual({ width: '3.0000', height: '84.0000', depth: '3.0000' })
+    expect(lVertItem?.note).toBe('')
+
+    expect(lHorizConverted?.partId).toBe(4)
+    expect(lHorizConverted?.catalogId).toBe(4)
+    expect(lHorizConverted?.part?.title).toBe('L Shape Vertical')
+    expect(lHorizConverted?.catalog?.title).toBe('L Shape Vertical')
+    expect(lHorizConverted?.dimensions).toEqual({ width: '3.0000', height: '30.0000', depth: '3.0000' })
+    expect(lHorizConverted?.dimensionVisibility).toEqual({ width: true, height: true, depth: true })
+    expect(lHorizConverted?.note).toBe('')
   })
 })

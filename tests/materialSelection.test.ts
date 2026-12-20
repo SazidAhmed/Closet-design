@@ -541,6 +541,31 @@ describe('Material Selection Logic', () => {
       expect(clampedInBuild.isOversized).toBe(true)
       expect(clampedInBuild.quantity).toBe(2)
       expect(clampedInBuild.height).toBe(96)
+
+      // L Shape Horizontal swaps W and H limits against L Shape Vertical (Closet W -> max_h, Closet H -> max_w)
+      const lShapeMaterials = [
+        {
+          id: 21,
+          material_id: 21,
+          part_id: 4,
+          title: 'Finsa',
+          vertical_grain: 1,
+          no_grain_max_w: 48,
+          no_grain_max_h: 96,
+          no_grain_max_d: 48,
+        },
+      ]
+      const lHorizOversizedWidth = resolveCustomPartSizeConstraint({
+        tower: { id: 'lh1', partType: 'l shape horizontal', width: 100, height: 3, depth: 3 },
+        partDef: { id: 4, title: 'L Shape Vertical' },
+        materials: materialsNA,
+        customPartMaterialsByPartId: { 4: lShapeMaterials },
+      })
+      expect(lHorizOversizedWidth.isOversized).toBe(true)
+      expect(lHorizOversizedWidth.quantity).toBe(2)
+      expect(lHorizOversizedWidth.width).toBe(96)
+      expect(lHorizOversizedWidth.height).toBe(3)
+      expect(lHorizOversizedWidth.depth).toBe(3)
     })
   })
 })

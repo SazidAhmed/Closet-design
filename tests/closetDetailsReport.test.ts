@@ -238,6 +238,101 @@ describe('Closet Details Report & PDF', () => {
     expect(pdfOutput).toContain('data:application/pdf')
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1)
   })
+
+  it('maps custom part dimensions, converts L Shape Horizontal to L Shape Vertical, omits NONE dimensions, and omits L Shape orientation in Closet Details report', () => {
+    const report = buildClosetDetailsReport({
+      closetName: 'Custom Parts Mapping Closet',
+      orderId: 'ord-map',
+      towers: [
+        {
+          id: 'p1',
+          label: 'Panel 4',
+          partType: 'panel',
+          width: 0.75,
+          height: 84,
+          depth: 15,
+          accessories: [],
+        } as Tower,
+        {
+          id: 'f1',
+          label: 'Filler 1',
+          partType: 'filler',
+          width: 3,
+          height: 84,
+          depth: 0.75,
+          accessories: [],
+        } as Tower,
+        {
+          id: 'tk1',
+          label: 'Toe Kick 1',
+          partType: 'toe kick',
+          width: 30,
+          height: 4.5,
+          depth: 0.75,
+          accessories: [],
+        } as Tower,
+        {
+          id: 'lv1',
+          label: 'L Shape Vertical 1',
+          partType: 'l shape vertical',
+          width: 3,
+          height: 84,
+          depth: 3,
+          orientation: 'right',
+          accessories: [],
+        } as Tower,
+        {
+          id: 'lh1',
+          label: 'L Shape Horizontal 1',
+          partType: 'l shape horizontal',
+          width: 30,
+          height: 3,
+          depth: 3,
+          accessories: [],
+        } as Tower,
+      ],
+      materials: sampleMaterials,
+      customParts: [
+        { id: 1, title: 'Panel' },
+        { id: 2, title: 'Filler' },
+        { id: 3, title: 'Toe Kick' },
+        { id: 4, title: 'L Shape Vertical' },
+        { id: 5, title: 'L Shape Horizontal' },
+      ],
+      generatedAt: 'Dec 20, 2026',
+    })
+
+    expect(report.customParts).toHaveLength(5)
+
+    // Panel: W=Closet D (15), H=Closet H (84), D=NONE
+    expect(report.customParts[0]?.code).toBe('Panel')
+    expect(report.customParts[0]?.description).toContain('W: 15", H: 84"')
+    expect(report.customParts[0]?.description).not.toContain('0.75')
+    expect(report.customParts[0]?.description).not.toContain('D:')
+
+    // Filler: W=Closet W (3), H=Closet H (84), D=NONE
+    expect(report.customParts[1]?.code).toBe('Filler')
+    expect(report.customParts[1]?.description).toContain('W: 3", H: 84"')
+    expect(report.customParts[1]?.description).not.toContain('0.75')
+    expect(report.customParts[1]?.description).not.toContain('D:')
+
+    // Toe Kick: W=Closet H (4.5), H=Closet W (30), D=NONE
+    expect(report.customParts[2]?.code).toBe('Toe Kick')
+    expect(report.customParts[2]?.description).toContain('W: 4.5", H: 30"')
+    expect(report.customParts[2]?.description).not.toContain('0.75')
+    expect(report.customParts[2]?.description).not.toContain('D:')
+
+    // L Shape Vertical: W=3, H=84, D=3, NO Orientation
+    expect(report.customParts[3]?.code).toBe('L Shape Vertical')
+    expect(report.customParts[3]?.description).toContain('W: 3", H: 84", D: 3"')
+    expect(report.customParts[3]?.description).not.toContain('Orientation')
+
+    // L Shape Horizontal -> L Shape Vertical: W=Closet H (3), H=Closet W (30), D=3, NO Orientation
+    expect(report.customParts[4]?.code).toBe('L Shape Vertical')
+    expect(report.customParts[4]?.description).toContain('W: 3", H: 30", D: 3"')
+    expect(report.customParts[4]?.description).not.toContain('Horizontal')
+    expect(report.customParts[4]?.description).not.toContain('Orientation')
+  })
 })
 
 describe('ReviewPage Action Buttons Gating', () => {
@@ -567,7 +662,9 @@ describe('ReviewPage Action Buttons Gating', () => {
     expect(report.customParts).toHaveLength(1)
     expect(report.customParts[0]?.quantity).toBe(2)
     expect(report.customParts[0]?.code).toBe('Panel')
-    expect(report.customParts[0]?.description).toContain('W: 0.75", H: 96", D: 23"')
+    expect(report.customParts[0]?.description).toContain('W: 23", H: 96"')
+    expect(report.customParts[0]?.description).not.toContain('D:')
+    expect(report.customParts[0]?.description).not.toContain('0.75')
 
     const doc = createClosetDetailsPdfDocument(report)
     expect(doc.output('datauristring')).toContain('data:application/pdf')

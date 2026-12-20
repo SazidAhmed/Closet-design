@@ -8,6 +8,7 @@ import {
   resolveCustomPartSizeConstraint,
 } from '../../../composables/useMaterialHelpers';
 import type { ClosetCabinetEntry, ClosetCatalogCategory } from './closetCatalogs';
+import { mapCustomPartDimensions, resolveTargetCustomPartTitle } from './customPartMapper';
 import { isUnplacedPlaceholderTower } from './sierraCartMapper';
 import { isBlindCornerCabinet, type Tower } from './types/tower';
 
@@ -250,10 +251,15 @@ export function buildClosetDetailsReport(params: {
       }
     } else {
       const partTypeRaw = String(tower.partType || tower.label || 'Custom Part').trim();
-      const matchedPart = customPartsCatalog.find(
-        (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw.toLowerCase(),
-      );
-      const code = String(matchedPart?.title || partTypeRaw);
+      const targetPartTitle = resolveTargetCustomPartTitle(partTypeRaw);
+      const matchedPart =
+        customPartsCatalog.find(
+          (p: any) => String(p?.title || '').trim().toLowerCase() === targetPartTitle.toLowerCase(),
+        ) ||
+        customPartsCatalog.find(
+          (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw.toLowerCase(),
+        );
+      const code = String(matchedPart?.title || targetPartTitle);
 
       const sizeRes = resolveCustomPartSizeConstraint({
         tower,
@@ -263,11 +269,23 @@ export function buildClosetDetailsReport(params: {
         customPartMaterialsByPartId: params.customPartMaterialsByPartId,
       });
 
+      const mapped = mapCustomPartDimensions({
+        partType: partTypeRaw,
+        width: sizeRes.width,
+        height: sizeRes.height,
+        depth: sizeRes.depth,
+        partDef: matchedPart,
+      });
+
       const descParts: string[] = [];
-      const dims = formatDimensions(sizeRes.width, sizeRes.height, sizeRes.depth);
+      const dims = formatDimensions(
+        mapped.width ?? undefined,
+        mapped.height ?? undefined,
+        mapped.depth ?? undefined,
+      );
       if (dims) descParts.push(dims);
 
-      if (tower.orientation) {
+      if (mapped.includeOrientation && tower.orientation) {
         descParts.push(`Orientation: ${tower.orientation === 'right' ? 'Right' : 'Left'}`);
       }
       if (tower.attachedToTowerId) {

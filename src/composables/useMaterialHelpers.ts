@@ -265,20 +265,40 @@ function mapLimitsForPartAxes(
 ): CustomPartMaxLimits {
   const normalized = partName.trim().toLowerCase()
   if (normalized === 'panel') {
-    const maxWidth = rawMaxD === null && rawMaxW !== null ? null : rawMaxW
-    const maxHeight = rawMaxH
-    const maxDepth = rawMaxD === null && rawMaxW !== null ? rawMaxW : rawMaxD
+    // Panel: Closet W is thickness (NONE in Sierra/Report), Closet H -> H, Closet D -> W
     return {
-      maxWidth,
-      maxHeight,
-      maxDepth,
+      maxWidth: null,
+      maxHeight: rawMaxH,
+      maxDepth: rawMaxW,
+      rawMaxWidth: rawMaxW,
+      rawMaxHeight: rawMaxH,
+      rawMaxDepth: rawMaxD,
+    }
+  }
+  if (normalized === 'filler') {
+    // Filler: Closet W -> W, Closet H -> H, Closet D is thickness (NONE in Sierra/Report)
+    return {
+      maxWidth: rawMaxW,
+      maxHeight: rawMaxH,
+      maxDepth: null,
       rawMaxWidth: rawMaxW,
       rawMaxHeight: rawMaxH,
       rawMaxDepth: rawMaxD,
     }
   }
   if (normalized === 'toe kick') {
-    // In 3D Closet, Toe Kick's `width` is horizontal span (API max_h) and `height` is kickboard height (API max_w)
+    // Toe Kick: Closet W -> H, Closet H -> W, Closet D is thickness (NONE in Sierra/Report)
+    return {
+      maxWidth: rawMaxH,
+      maxHeight: rawMaxW,
+      maxDepth: null,
+      rawMaxWidth: rawMaxW,
+      rawMaxHeight: rawMaxH,
+      rawMaxDepth: rawMaxD,
+    }
+  }
+  if (normalized === 'l shape horizontal') {
+    // L Shape Horizontal converts to L Shape Vertical: Closet W -> H, Closet H -> W, Closet D -> D
     return {
       maxWidth: rawMaxH,
       maxHeight: rawMaxW,

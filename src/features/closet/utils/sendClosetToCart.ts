@@ -20,6 +20,7 @@ import {
   type SierraRoomMergeInput,
 } from '../domain/sierraCartMapper';
 import type { Tower } from '../domain/types/tower';
+import { resolveTargetCustomPartTitle } from '../domain/customPartMapper';
 import { resolveCustomPartSizeConstraint } from '../../../composables/useMaterialHelpers';
 
 export type SendClosetToCartResult = {
@@ -259,12 +260,17 @@ export async function sendClosetToCart(params: {
       }
     } else {
       const partTypeRaw = String(tower.partType || tower.label || '').trim();
-      const matchedPart = (params.customParts || []).find(
-        (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw.toLowerCase(),
-      );
+      const targetPartTitle = resolveTargetCustomPartTitle(partTypeRaw);
+      const matchedPart =
+        (params.customParts || []).find(
+          (p: any) => String(p?.title || '').trim().toLowerCase() === targetPartTitle.toLowerCase(),
+        ) ||
+        (params.customParts || []).find(
+          (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw.toLowerCase(),
+        );
 
       if (!matchedPart?.id) {
-        throw new Error(`Could not find custom part definition for "${partTypeRaw || tower.label}".`);
+        throw new Error(`Could not find custom part definition for "${targetPartTitle || partTypeRaw || tower.label}".`);
       }
 
       const sizeRes = resolveCustomPartSizeConstraint({

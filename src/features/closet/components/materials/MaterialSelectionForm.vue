@@ -35,6 +35,7 @@ import {
   resolveCustomPartSizeConstraint,
 } from '@/composables/useMaterialHelpers';
 import { UI_CONSTANTS, VALIDATION_MESSAGES } from '../../domain/materials/materialConstants';
+import { mapCustomPartDimensions, resolveTargetCustomPartTitle } from '../../domain/customPartMapper';
 
 const props = withDefaults(
   defineProps<{
@@ -102,21 +103,21 @@ const oversizedCustomParts = computed(() => {
   if (!showCustomPartsSection.value || !props.materials?.custom_part_material) return [];
   const results: Array<{
     label: string;
-    originalW: number;
-    originalH: number;
-    originalD: number;
-    width: number;
-    height: number;
-    depth: number;
+    dimsText: string;
     quantity: number;
   }> = [];
 
   for (const tower of props.towers || []) {
     if (!tower || isCabinetTower(tower)) continue;
-    const partTypeRaw = String(tower.partType || tower.label || '').trim().toLowerCase();
-    const matchedPart = (props.customParts || []).find(
-      (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw
-    );
+    const partTypeRaw = String(tower.partType || tower.label || '').trim();
+    const targetTitle = resolveTargetCustomPartTitle(partTypeRaw);
+    const matchedPart =
+      (props.customParts || []).find(
+        (p: any) => String(p?.title || '').trim().toLowerCase() === targetTitle.toLowerCase()
+      ) ||
+      (props.customParts || []).find(
+        (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw.toLowerCase()
+      );
     const res = resolveCustomPartSizeConstraint({
       tower,
       partDef: matchedPart,
@@ -125,14 +126,20 @@ const oversizedCustomParts = computed(() => {
       customPartMaterialsByPartId: props.customPartMaterialsByPartId,
     });
     if (res.isOversized) {
-      results.push({
-        label: String(tower.label || matchedPart?.title || tower.partType || 'Custom Part'),
-        originalW: Number(tower.width || 0),
-        originalH: Number(tower.height || 0),
-        originalD: Number(tower.depth || 0),
+      const mapped = mapCustomPartDimensions({
+        partType: partTypeRaw,
         width: res.width,
         height: res.height,
         depth: res.depth,
+        partDef: matchedPart,
+      });
+      const dimParts: string[] = [];
+      if (mapped.width !== null) dimParts.push(`W: ${mapped.width}"`);
+      if (mapped.height !== null) dimParts.push(`H: ${mapped.height}"`);
+      if (mapped.depth !== null) dimParts.push(`D: ${mapped.depth}"`);
+      results.push({
+        label: String(tower.label || matchedPart?.title || targetTitle || 'Custom Part'),
+        dimsText: dimParts.join(', '),
         quantity: res.quantity,
       });
     }
@@ -148,13 +155,19 @@ const customPartMaxSizeSummary = computed(() => {
 
   for (const tower of props.towers || []) {
     if (!tower || isCabinetTower(tower)) continue;
-    const partTypeRaw = String(tower.partType || tower.label || '').trim().toLowerCase();
-    if (!partTypeRaw || seen.has(partTypeRaw)) continue;
-    seen.add(partTypeRaw);
+    const partTypeRaw = String(tower.partType || tower.label || '').trim();
+    const targetTitle = resolveTargetCustomPartTitle(partTypeRaw);
+    const seenKey = targetTitle.toLowerCase();
+    if (!seenKey || seen.has(seenKey)) continue;
+    seen.add(seenKey);
 
-    const matchedPart = (props.customParts || []).find(
-      (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw
-    );
+    const matchedPart =
+      (props.customParts || []).find(
+        (p: any) => String(p?.title || '').trim().toLowerCase() === seenKey
+      ) ||
+      (props.customParts || []).find(
+        (p: any) => String(p?.title || '').trim().toLowerCase() === partTypeRaw.toLowerCase()
+      );
     const limits = getCustomPartMaxLimits({
       partType: tower.partType,
       partDef: matchedPart,
@@ -170,7 +183,7 @@ const customPartMaxSizeSummary = computed(() => {
 
     if (parts.length > 0) {
       rows.push({
-        partTitle: String(matchedPart?.title || tower.partType || 'Custom Part'),
+        partTitle: String(matchedPart?.title || targetTitle || 'Custom Part'),
         limitsText: parts.join(', '),
       });
     }
@@ -538,7 +551,7 @@ function handleCustomPartMaterialColorUpdate(color: any) {
       >
         <p class="font-semibold">Max part size restriction applied:</p>
         <p v-for="(item, idx) in oversizedCustomParts" :key="idx">
-          {{ item.label }}: capped to max size (W: {{ item.width }}&quot;, H: {{ item.height }}&quot;, D: {{ item.depth }}&quot;) with additional part added (Qty: {{ item.quantity }}).
+          {{ item.label }}: capped to max size ({{ item.dimsText }}) with additional part added (Qty: {{ item.quantity }}).
         </p>
       </div>
     </template>

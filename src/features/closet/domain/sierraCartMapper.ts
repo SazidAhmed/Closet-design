@@ -13,6 +13,7 @@ import {
   type ClosetCatalogCategory,
   type ClosetCatalogEntry,
 } from './closetCatalogs';
+import { mapCustomPartDimensions } from './customPartMapper';
 import { isBlindCornerCabinet, type Tower } from './types/tower';
 
 export type ResolvedCatalogCabinet = {
@@ -250,15 +251,26 @@ export function buildCustomPartPricingRequest(params: {
   const { tower, partDef, materials } = params;
   const partMat = materials?.custom_part_material;
   const partColor = materials?.custom_part_material_color;
+  const mapped = mapCustomPartDimensions({
+    partType: tower.partType || partDef?.title,
+    width: tower.width,
+    height: tower.height,
+    depth: tower.depth,
+    partDef,
+  });
 
   return {
-    width: String(Number(tower.width || 0)),
-    height: String(Number(tower.height || 0)),
-    depth: String(Number(tower.depth || 0)),
+    width: String(mapped.width ?? 0),
+    height: String(mapped.height ?? 0),
+    depth: String(mapped.depth ?? 0),
     parts_id: String(partDef.id),
     material_id: String(partMat?.material_id ?? partMat?.id ?? ''),
     part_material_color_id: String(partColor?.id ?? '1'),
-    part_title: String(partDef.title || tower.partType || 'Custom Part'),
+    part_title: String(
+      mapped.isConvertedLShape
+        ? mapped.targetPartTitle
+        : partDef.title || mapped.targetPartTitle || 'Custom Part',
+    ),
     custom_multiplier_input: '1',
     custom_multiplier_dropdown: null,
     material_id_2: '0',
@@ -377,6 +389,16 @@ export function buildSierraCustomPartCartItem(params: {
   const matId = partMat?.material_id ?? partMat?.id;
   const matTitle = partPrices.material_title || partMat?.title || partMat?.material_name || '';
   const colorName = partPrices.part_material_color || partColor?.color || partColor?.title || '';
+  const mapped = mapCustomPartDimensions({
+    partType: tower.partType || partDef?.title,
+    width: tower.width,
+    height: tower.height,
+    depth: tower.depth,
+    partDef,
+  });
+  const resolvedPartTitle = mapped.isConvertedLShape
+    ? mapped.targetPartTitle
+    : partDef.title || mapped.targetPartTitle;
 
   return {
     type: 'custom-part',
@@ -389,8 +411,8 @@ export function buildSierraCustomPartCartItem(params: {
     material2: null,
     part: {
       id: partDef.id,
-      name: partDef.title,
-      title: partPrices.parts_title || partDef.title,
+      name: resolvedPartTitle,
+      title: mapped.isConvertedLShape ? resolvedPartTitle : partPrices.parts_title || resolvedPartTitle,
       image: partDef.image || null,
     },
     material: {
@@ -404,21 +426,21 @@ export function buildSierraCustomPartCartItem(params: {
       name: colorName,
     },
     dimensions: {
-      width: Number(tower.width).toFixed(4),
-      height: Number(tower.height).toFixed(4),
-      depth: Number(tower.depth).toFixed(4),
+      width: mapped.width !== null ? Number(mapped.width).toFixed(4) : '',
+      height: mapped.height !== null ? Number(mapped.height).toFixed(4) : '',
+      depth: mapped.depth !== null ? Number(mapped.depth).toFixed(4) : '',
     },
     calculatedDimensions: {
-      width: partPrices.w ?? tower.width,
-      height: partPrices.h ?? tower.height,
-      depth: partPrices.d ?? tower.depth,
+      width: mapped.width !== null ? partPrices.w ?? mapped.width : 0,
+      height: mapped.height !== null ? partPrices.h ?? mapped.height : 0,
+      depth: mapped.depth !== null ? partPrices.d ?? mapped.depth : 0,
     },
     price,
     quantity,
     lineSubtotal: Math.round(price * quantity * 100) / 100,
     pricing: partPrices || null,
     multiplier: 1,
-    note: tower.orientation ? `Orientation: ${tower.orientation}` : '',
+    note: mapped.includeOrientation && tower.orientation ? `Orientation: ${tower.orientation}` : '',
     images: [],
     documents: [],
     date: new Date().toISOString(),
@@ -429,18 +451,14 @@ export function buildSierraCustomPartCartItem(params: {
     grain: partGrain || null,
     catalogId: partDef.id,
     roomMaterials: buildSierraRoomMaterials(materials, [tower]),
-    dimensionVisibility: {
-      width: Boolean(partDef.has_width ?? 1),
-      height: Boolean(partDef.has_height ?? 1),
-      depth: Boolean(partDef.has_depth ?? 1),
-    },
+    dimensionVisibility: mapped.dimensionVisibility,
     catalog: {
       id: partDef.id,
-      name: partDef.title,
-      title: partDef.title,
-      has_width: partDef.has_width ?? 1,
-      has_height: partDef.has_height ?? 1,
-      has_depth: partDef.has_depth ?? 1,
+      name: resolvedPartTitle,
+      title: resolvedPartTitle,
+      has_width: mapped.dimensionVisibility.width ? 1 : 0,
+      has_height: mapped.dimensionVisibility.height ? 1 : 0,
+      has_depth: mapped.dimensionVisibility.depth ? 1 : 0,
     },
     source: 'closet-designer',
     closetTowerId: tower.id,
