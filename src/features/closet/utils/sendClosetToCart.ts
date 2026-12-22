@@ -30,6 +30,7 @@ export type SendClosetToCartResult = {
   itemCount: number;
   totalPrice: number;
   cartUrl: string;
+  wasUpdate: boolean;
 };
 
 export function resolveSierraCartUrl(): string {
@@ -65,6 +66,7 @@ export function resolveSierraCartUrl(): string {
  */
 export async function sendClosetToCart(params: {
   closetId?: string | null;
+  targetOrderId?: string | null;
   orderName?: string;
   roomName?: string;
   closetName?: string;
@@ -356,6 +358,7 @@ export async function sendClosetToCart(params: {
   const currentSnapshot = await ClosetService.getCartSnapshot();
   const mergedSnapshot = mergeClosetIntoCartSnapshot(currentSnapshot, {
     closetId: params.closetId,
+    targetOrderId: params.targetOrderId,
     orderName: params.orderName || params.closetName,
     roomName: baseRoomName,
     closetName: params.closetName,
@@ -376,5 +379,6 @@ export async function sendClosetToCart(params: {
     itemCount: allItems.length,
     totalPrice: Math.round(totalPrice * 100) / 100,
     cartUrl: resolveSierraCartUrl(),
+    wasUpdate: mergedSnapshot.wasUpdate,
   };
 }

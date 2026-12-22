@@ -479,10 +479,96 @@ export type SierraRoomMergeInput = {
   items: Array<Record<string, any>>;
 };
 
+export type MatchedSierraOrder = {
+  id: string;
+  name: string;
+  closetId: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  itemCount: number;
+  matchType: 'closetId' | 'name';
+};
+
+function isClosetDesignerOrder(order: Record<string, any>, cart: any[]): boolean {
+  if (!order || typeof order !== 'object') return false;
+  if (order.source === 'closet-designer') return true;
+  const rooms = order.rooms && typeof order.rooms === 'object' ? Object.values(order.rooms) : [];
+  if (rooms.some((r: any) => r?.source === 'closet-designer')) return true;
+  return cart.some((item: any) => item?.orderId === order.id && item?.source === 'closet-designer');
+}
+
+function orderRecencyMs(order: Record<string, any>): number {
+  const raw = order?.updatedAt || order?.createdAt;
+  if (!raw) return 0;
+  const ms = Date.parse(String(raw));
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function findMatchingSierraOrder(
+  snapshot: any,
+  params: {
+    closetId?: string | null;
+    orderName?: string;
+    closetName?: string;
+  },
+): MatchedSierraOrder | null {
+  const rawOrders =
+    snapshot?.orders && typeof snapshot.orders === 'object' && !Array.isArray(snapshot.orders)
+      ? snapshot.orders
+      : {};
+  const cart: any[] = Array.isArray(snapshot?.cart) ? snapshot.cart : [];
+
+  const targetClosetId = params.closetId ? String(params.closetId).trim() : '';
+  const targetName = String(params.orderName || params.closetName || '')
+    .trim()
+    .toLowerCase();
+
+  const candidates: Array<{ order: Record<string, any>; id: string; matchType: 'closetId' | 'name' }> = [];
+
+  for (const [id, rawOrder] of Object.entries(rawOrders)) {
+    if (!id || id === 'new-order' || !rawOrder || typeof rawOrder !== 'object' || Array.isArray(rawOrder)) {
+      continue;
+    }
+    const order = rawOrder as Record<string, any>;
+    if (!isClosetDesignerOrder(order, cart)) continue;
+
+    if (targetClosetId && order.closetId != null && String(order.closetId).trim() === targetClosetId) {
+      candidates.push({ order, id, matchType: 'closetId' });
+    } else if (targetName && String(order.name || '').trim().toLowerCase() === targetName) {
+      candidates.push({ order, id, matchType: 'name' });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => {
+    if (a.matchType !== b.matchType) {
+      return a.matchType === 'closetId' ? -1 : 1;
+    }
+    return orderRecencyMs(b.order) - orderRecencyMs(a.order);
+  });
+
+  const best = candidates[0]!;
+  const itemCount = cart
+    .filter((item) => item?.orderId === best.id)
+    .reduce((sum, item) => sum + Math.max(1, Number(item?.quantity ?? 1) || 1), 0);
+
+  return {
+    id: best.id,
+    name: String(best.order.name || 'Closet Order'),
+    closetId: best.order.closetId != null ? String(best.order.closetId) : null,
+    createdAt: best.order.createdAt ? String(best.order.createdAt) : null,
+    updatedAt: best.order.updatedAt ? String(best.order.updatedAt) : null,
+    itemCount,
+    matchType: best.matchType,
+  };
+}
+
 export function mergeClosetIntoCartSnapshot(
   snapshot: any,
   params: {
     closetId?: string | null;
+    targetOrderId?: string | null;
     orderName?: string;
     roomName?: string;
     closetName?: string;
@@ -497,6 +583,7 @@ export function mergeClosetIntoCartSnapshot(
   selectedRoomId: string;
   selectedCatalog: any;
   selectedSearchType: string | null;
+  wasUpdate: boolean;
 } {
   const existingCart: any[] = Array.isArray(snapshot?.cart) ? [...snapshot.cart] : [];
   const rawOrders =
@@ -514,10 +601,15 @@ export function mergeClosetIntoCartSnapshot(
     }
   }
 
-  // Always create a brand-new order in Sierra without mutating existing orders/rooms
-  let targetOrderId = createUuid();
-  while (existingOrders[targetOrderId]) {
+  const requestedTargetId = params.targetOrderId ? String(params.targetOrderId) : '';
+  const isUpdatingExisting = Boolean(requestedTargetId && existingOrders[requestedTargetId]);
+
+  let targetOrderId = requestedTargetId;
+  if (!isUpdatingExisting) {
     targetOrderId = createUuid();
+    while (existingOrders[targetOrderId]) {
+      targetOrderId = createUuid();
+    }
   }
 
   const nowIso = new Date().toISOString();
@@ -567,6 +659,48 @@ export function mergeClosetIntoCartSnapshot(
     }
   });
 
+  if (isUpdatingExisting) {
+    const prevOrder = existingOrders[targetOrderId]!;
+    const prevRooms = prevOrder.rooms && typeof prevOrder.rooms === 'object' ? prevOrder.rooms : {};
+    const preservedRooms: Record<string, any> = {};
+    for (const [roomId, roomObj] of Object.entries(prevRooms)) {
+      if ((roomObj as any)?.source !== 'closet-designer') {
+        preservedRooms[roomId] = roomObj;
+      }
+    }
+
+    const retainedCart = existingCart.filter((item) => {
+      if (item?.orderId !== targetOrderId) return true;
+      const isClosetItem =
+        item?.source === 'closet-designer' || prevRooms?.[item?.roomId]?.source === 'closet-designer';
+      return !isClosetItem;
+    });
+
+    existingOrders[targetOrderId] = {
+      ...prevOrder,
+      id: targetOrderId,
+      name: resolvedOrderName,
+      rooms: {
+        ...preservedRooms,
+        ...roomsMap,
+      },
+      createdAt: prevOrder.createdAt || nowIso,
+      updatedAt: nowIso,
+      source: 'closet-designer',
+      closetId: params.closetId ?? prevOrder.closetId ?? null,
+    };
+
+    return {
+      cart: [...retainedCart, ...stampedItems],
+      orders: existingOrders,
+      currentOrderId: targetOrderId,
+      selectedRoomId: primaryRoomId,
+      selectedCatalog: null,
+      selectedSearchType: null,
+      wasUpdate: true,
+    };
+  }
+
   existingOrders[targetOrderId] = {
     id: targetOrderId,
     name: resolvedOrderName,
@@ -586,6 +720,7 @@ export function mergeClosetIntoCartSnapshot(
     selectedRoomId: primaryRoomId,
     selectedCatalog: null,
     selectedSearchType: null,
+    wasUpdate: false,
   };
 }
 

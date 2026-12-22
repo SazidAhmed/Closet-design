@@ -8,6 +8,7 @@ import {
   buildSierraRoomMaterials,
   extractCabinetPriceFromResponse,
   extractCustomPartPriceFromResponse,
+  findMatchingSierraOrder,
   mergeClosetIntoCartSnapshot,
 } from '../src/features/closet/domain/sierraCartMapper'
 import { sendClosetToCart } from '../src/features/closet/utils/sendClosetToCart'
@@ -725,5 +726,119 @@ describe('Sierra Cart Mapper & Send to Cart', () => {
     expect(lHorizConverted?.dimensions).toEqual({ width: '3.0000', height: '30.0000', depth: '3.0000' })
     expect(lHorizConverted?.dimensionVisibility).toEqual({ width: true, height: true, depth: true })
     expect(lHorizConverted?.note).toBe('')
+  })
+
+  it('finds existing closet-designer orders by closetId or name and updates them in place without affecting other orders', () => {
+    const existingSnapshot = {
+      currentOrderId: '6f6f4158-aaaa-bbbb-cccc-111122223333',
+      orders: {
+        '6f6f4158-aaaa-bbbb-cccc-111122223333': {
+          id: '6f6f4158-aaaa-bbbb-cccc-111122223333',
+          name: 'Custom part',
+          source: 'closet-designer',
+          closetId: 'closet-custom-part',
+          createdAt: '2026-12-21T17:38:36.000Z',
+          updatedAt: '2026-12-21T17:38:36.000Z',
+          rooms: {
+            'room-old-closet': { id: 'room-old-closet', name: 'Custom part', source: 'closet-designer', materials: {} },
+            'room-manual-sierra': { id: 'room-manual-sierra', name: 'Kitchen Extra', materials: {} },
+          },
+        },
+        '6315ef45-0000-1111-2222-444455556666': {
+          id: '6315ef45-0000-1111-2222-444455556666',
+          name: 'Test Glass Door',
+          source: 'closet-designer',
+          closetId: 'closet-glass',
+          createdAt: '2026-12-21T17:33:39.000Z',
+          rooms: {
+            'room-other': { id: 'room-other', name: 'Test Glass Door', source: 'closet-designer', materials: {} },
+          },
+        },
+        'manual-order-1': {
+          id: 'manual-order-1',
+          name: 'Custom part',
+          rooms: { 'room-m1': { id: 'room-m1', name: 'Bath', materials: {} } },
+        },
+      },
+      cart: [
+        {
+          id: 1,
+          orderId: '6f6f4158-aaaa-bbbb-cccc-111122223333',
+          roomId: 'room-old-closet',
+          source: 'closet-designer',
+          price: 100,
+          quantity: 2,
+        },
+        {
+          id: 2,
+          orderId: '6f6f4158-aaaa-bbbb-cccc-111122223333',
+          roomId: 'room-old-closet', // e.g. item edited in Sierra without source flag
+          price: 200,
+          quantity: 1,
+        },
+        {
+          id: 3,
+          orderId: '6f6f4158-aaaa-bbbb-cccc-111122223333',
+          roomId: 'room-manual-sierra',
+          price: 300,
+          quantity: 1,
+        },
+        {
+          id: 4,
+          orderId: '6315ef45-0000-1111-2222-444455556666',
+          roomId: 'room-other',
+          source: 'closet-designer',
+          price: 400,
+          quantity: 6,
+        },
+      ],
+    }
+
+    // Matches by closetId
+    const byId = findMatchingSierraOrder(existingSnapshot, {
+      closetId: 'closet-custom-part',
+      orderName: 'Renamed Custom Part',
+    })
+    expect(byId?.id).toBe('6f6f4158-aaaa-bbbb-cccc-111122223333')
+    expect(byId?.matchType).toBe('closetId')
+    expect(byId?.itemCount).toBe(4)
+
+    // Falls back to name among closet-designer orders (ignores non-closet manual-order-1)
+    const byName = findMatchingSierraOrder(existingSnapshot, {
+      closetId: 'different-id',
+      orderName: 'custom part',
+    })
+    expect(byName?.id).toBe('6f6f4158-aaaa-bbbb-cccc-111122223333')
+    expect(byName?.matchType).toBe('name')
+
+    // Updates existing order in place
+    const updated = mergeClosetIntoCartSnapshot(existingSnapshot, {
+      closetId: 'closet-custom-part',
+      targetOrderId: '6f6f4158-aaaa-bbbb-cccc-111122223333',
+      orderName: 'Custom part',
+      rooms: [
+        {
+          key: 'regular',
+          name: 'Custom part',
+          roomMaterials: { box_materials: { id: 5, title: 'Updated Plywood' } },
+          items: [{ type: 'custom-part', price: 150, lineSubtotal: 150, quantity: 1, source: 'closet-designer' }],
+        },
+      ],
+    })
+
+    expect(updated.wasUpdate).toBe(true)
+    expect(updated.currentOrderId).toBe('6f6f4158-aaaa-bbbb-cccc-111122223333')
+    const updatedOrder = updated.orders['6f6f4158-aaaa-bbbb-cccc-111122223333']
+    expect(updatedOrder.createdAt).toBe('2026-12-21T17:38:36.000Z')
+    expect(updatedOrder.rooms['room-old-closet']).toBeUndefined()
+    expect(updatedOrder.rooms['room-manual-sierra']).toBeDefined()
+    expect(updatedOrder.rooms[updated.selectedRoomId].materials.box_materials.title).toBe('Updated Plywood')
+
+    // Old closet items on targetOrderId are replaced; manual room item and other orders stay intact
+    expect(updated.cart.filter((i) => i.orderId === '6f6f4158-aaaa-bbbb-cccc-111122223333')).toHaveLength(2)
+    expect(updated.cart.find((i) => i.id === 3)).toBeDefined()
+    expect(updated.cart.find((i) => i.id === 4)).toBeDefined()
+    expect(updated.cart.find((i) => i.id === 1)).toBeUndefined()
+    expect(updated.cart.find((i) => i.id === 2)).toBeUndefined()
   })
 })

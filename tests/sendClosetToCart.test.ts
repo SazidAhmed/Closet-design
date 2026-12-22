@@ -313,4 +313,85 @@ describe('sendClosetToCart', () => {
     expect(savedRooms).toHaveLength(1);
     expect(savedRooms[0].name).toBe('Array Regression Room');
   });
+
+  it('updates an existing imported Sierra order in place when targetOrderId is provided', async () => {
+    const towers: Tower[] = [
+      {
+        id: 't-open',
+        label: 'Shelves 1',
+        wallId: 'wall-1',
+        width: 30,
+        height: 84,
+        depth: 23,
+        doorMode: 'without_doors',
+        categoryCode: 'CAS',
+        catalogId: 501,
+        cabinetId: 7001,
+        cabinetCode: 'CAS308423',
+        accessories: [],
+      },
+    ];
+
+    const materials = {
+      box_materials: roomComponents.box_materials[0],
+      door_types: roomComponents.door_types[0],
+      door_finish_materials: roomComponents.door_finish_materials[0],
+      door_finish_material_colors: roomComponents.door_finish_material_colors[0],
+      grains: roomComponents.grains[0],
+      drawer_types: roomComponents.drawer_types[0],
+      drawer_materials: roomComponents.drawer_materials[0],
+    };
+
+    vi.mocked(ClosetService.getCabinetPrice).mockResolvedValueOnce({
+      auto_pricing: [{ code: 'CAS308423', new_cabinet_price: '325.00' }],
+    });
+    vi.mocked(ClosetService.getCartSnapshot).mockResolvedValueOnce({
+      cart: [
+        { id: 101, orderId: '6f6f4158-existing', roomId: 'room-prev', source: 'closet-designer', price: 200, quantity: 1 },
+        { id: 102, orderId: 'other-order', roomId: 'room-other', source: 'closet-designer', price: 400, quantity: 1 },
+      ],
+      orders: {
+        '6f6f4158-existing': {
+          id: '6f6f4158-existing',
+          name: 'Custom part',
+          source: 'closet-designer',
+          closetId: 'closet-42',
+          createdAt: '2026-12-21T17:38:36.000Z',
+          rooms: { 'room-prev': { id: 'room-prev', name: 'Custom part', source: 'closet-designer', materials: {} } },
+        },
+        'other-order': {
+          id: 'other-order',
+          name: 'Test Glass Door',
+          source: 'closet-designer',
+          closetId: 'closet-99',
+          rooms: { 'room-other': { id: 'room-other', name: 'Test Glass Door', source: 'closet-designer', materials: {} } },
+        },
+      },
+      currentOrderId: '6f6f4158-existing',
+      selectedRoomId: 'room-prev',
+    });
+    vi.mocked(ClosetService.saveCartSnapshot).mockResolvedValueOnce({ success: true });
+
+    const result = await sendClosetToCart({
+      closetId: 'closet-42',
+      targetOrderId: '6f6f4158-existing',
+      orderName: 'Custom part',
+      roomName: 'Custom part',
+      closetName: 'Custom part',
+      towers,
+      materials,
+      catalogCategories,
+      customParts: [],
+    });
+
+    expect(result.wasUpdate).toBe(true);
+    expect(result.orderId).toBe('6f6f4158-existing');
+    expect(result.totalPrice).toBe(325);
+
+    const savedPayload = vi.mocked(ClosetService.saveCartSnapshot).mock.calls[0][0];
+    expect(Object.keys(savedPayload.orders)).toEqual(['6f6f4158-existing', 'other-order']);
+    expect(savedPayload.cart.filter((i: any) => i.orderId === '6f6f4158-existing')).toHaveLength(1);
+    expect(savedPayload.cart.find((i: any) => i.id === 101)).toBeUndefined();
+    expect(savedPayload.cart.find((i: any) => i.id === 102)).toBeDefined();
+  });
 });
