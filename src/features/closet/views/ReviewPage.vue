@@ -40,8 +40,10 @@ const isFormValid = computed(() => {
   return validateFormCompleteness(closet.materials, closet.towers, closet.catalogCategories);
 });
 
+const isResettingAfterSend = ref(false);
+
 function syncMaterialDefaultsAndConstraints() {
-  if (!closet.roomComponents) return;
+  if (isResettingAfterSend.value || !closet.roomComponents) return;
 
   const patch: Record<string, any> = computeHiddenMaterialDefaultsPatch(
     closet.materials,
@@ -230,6 +232,10 @@ async function executeSendToCart(targetOrderId: string | null) {
       currency: 'USD',
     }).format(result.totalPrice);
 
+    // Clear active workspace (title, cabinets, custom parts, room) while keeping saved design in DB & Open Design
+    isResettingAfterSend.value = true;
+    await closet.startNewDesign();
+
     toast.success(result.wasUpdate ? 'Updated Sierra Order' : 'Sent to Sierra Cart', {
       description: `${result.itemCount} ${result.itemCount === 1 ? 'item' : 'items'} (${formattedTotal}) ${result.wasUpdate ? 'updated in' : 'added to'} cart. Redirecting...`,
     });
@@ -238,6 +244,7 @@ async function executeSendToCart(targetOrderId: string | null) {
       window.location.assign(result.cartUrl);
     }, 800);
   } catch (err: any) {
+    isResettingAfterSend.value = false;
     const message = err?.message || 'Please try again';
     actionError.value = `Failed to send closet to cart: ${message}`;
     toast.error('Failed to send closet to cart', {
@@ -266,7 +273,14 @@ async function handleSendToCart() {
     await closet.loadCustomPartMaterialsForTowers?.();
 
     closet.syncCurrentCloset();
-    await closet.saveCurrentClosetExplicitly();
+    const saveResult = await closet.saveCurrentClosetExplicitly();
+    if (!saveResult.saved) {
+      throw new Error(
+        saveResult.reason === 'unauthenticated'
+          ? 'Please sign in before sending your closet design to cart.'
+          : 'Could not save your closet design to the database. Please try again.',
+      );
+    }
 
     const snapshot = await ClosetService.getCartSnapshot();
     const existingMatch = findMatchingSierraOrder(snapshot, {

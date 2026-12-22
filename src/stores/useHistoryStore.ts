@@ -327,8 +327,19 @@ export const useHistoryStore = defineStore('history', {
      */
     startCrossTabSync() {
       window.addEventListener('storage', (e: StorageEvent) => {
-        if (e.key !== STORAGE_KEY || e.newValue === null || e.storageArea !== localStorage) return
+        if (e.key !== STORAGE_KEY || e.storageArea !== localStorage) return
         if (this._replaying) return
+        if (e.newValue === null) {
+          this._syncInFlight = true
+          useClosetStore()
+            .startNewDesign()
+            .finally(() => {
+              requestAnimationFrame(() => {
+                this._syncInFlight = false
+              })
+            })
+          return
+        }
         try {
           const snap: Snapshot = JSON.parse(e.newValue)
           if (snap.closet && snap.room) {

@@ -763,4 +763,161 @@ describe('ReviewPage Action Buttons Gating', () => {
     expect(updatedPanel.requestedHeight).toBe(100)
     expect((heightInput.element as HTMLInputElement).value).toBe('96.0000')
   })
+
+  it('saves design to DB on Send to Cart and clears closet title, cabinets, and custom parts while preserving saved closets', async () => {
+    const { flushPromises } = await import('@vue/test-utils')
+    const { default: ReviewPage } = await import('../src/features/closet/views/ReviewPage.vue')
+    const { useClosetStore } = await import('../src/stores/useClosetStore')
+    const { default: ClosetService } = await import('../src/services/ClosetService')
+
+    localStorage.setItem('access_token', 'test-token')
+    const store = useClosetStore()
+    store.currentClosetId = 'closet-123'
+    store.currentClosetName = 'Custom part-test'
+    store.closets = [
+      {
+        id: 'closet-123',
+        name: 'Custom part-test',
+        createdAt: '2026-12-22T00:00:00.000Z',
+        updatedAt: '2026-12-22T00:00:00.000Z',
+        shelves: [],
+      },
+    ]
+    store.towers = [
+      {
+        id: 't1',
+        label: 'Shelves 1',
+        doorMode: 'without_doors',
+        categoryCode: 'CAS',
+        catalogId: 205,
+        cabinetId: 4090,
+        cabinetCode: 'CAS158415',
+        width: 15,
+        height: 84,
+        depth: 15,
+        accessories: [],
+      },
+      {
+        id: 'p1',
+        label: 'Panel 1',
+        partType: 'panel',
+        width: 0.75,
+        height: 84,
+        depth: 15,
+        accessories: [],
+      },
+    ]
+    store.catalogCategories = [
+      {
+        doorMode: 'without_doors',
+        categoryCode: 'CAS',
+        categoryName: 'Shelves',
+        catalogs: [
+          {
+            catalogId: 205,
+            code: 'CAS128415-459615',
+            minW: 12,
+            maxW: 45,
+            minD: 15,
+            maxD: 16,
+            minH: 84,
+            maxH: 96,
+            has_closet_rod: 0,
+            cabinets: [
+              {
+                id: 4090,
+                code: 'CAS158415',
+                width: 15,
+                height: 84,
+                depth: 15,
+                minW: 12,
+                maxW: 45,
+                minH: 84,
+                maxH: 96,
+                minD: 15,
+                maxD: 16,
+                boxOptions: [2],
+                numberOfShelves: 5,
+                numOfDrawers: 0,
+                numOfRollouts: 0,
+                basePrice: '300',
+              },
+            ],
+          },
+        ],
+      },
+    ]
+    store.customParts = [{ id: 1, title: 'Panel', has_width: 1, has_height: 1, has_depth: 0 }]
+    store.roomComponents = {
+      box_materials: [{ id: 1, title: 'Natural Plywood' }],
+      door_types: [{ id: 1, title: 'Slab' }],
+      door_finish_materials: [{ id: 1, door_type_id: 1, title: 'Melamine' }],
+      door_finish_material_colors: [{ id: 1177, door_finish_material_id: 1, color: 'White Melamine', has_grain: 0 }],
+      grains: [{ id: 1, title: 'N/A' }],
+      drawer_types: [{ id: 8, title: 'Blum Undermount Melamine' }],
+      drawer_materials: [{ id: 30, drawer_type_id: 8, title: 'White Melamine' }],
+    }
+    store.customPartMaterials = [
+      { id: 21, material_id: 21, title: 'Shinoki', vertical_grain: 0, material_colors: [{ id: 601, color: 'Cinnamon', has_grain: 0 }] },
+    ]
+    store.setMaterials({
+      box_materials: { id: 1, title: 'Natural Plywood' },
+      door_types: { id: 1, title: 'Slab' },
+      door_finish_materials: { id: 1, title: 'Melamine' },
+      door_finish_material_colors: { id: 1177, color: 'White Melamine', has_grain: 0 },
+      grains: { id: 1, title: 'N/A' },
+      drawer_types: { id: 8, title: 'Blum Undermount Melamine' },
+      drawer_materials: { id: 30, title: 'White Melamine' },
+      custom_part_material: { id: 21, material_id: 21, title: 'Shinoki' },
+      custom_part_material_color: { id: 601, color: 'Cinnamon', has_grain: 0 },
+    })
+
+    vi.spyOn(store, 'loadRoomComponents').mockResolvedValue(store.roomComponents)
+    vi.spyOn(store, 'loadCustomPartMaterials').mockResolvedValue(store.customPartMaterials)
+    vi.spyOn(store, 'loadCatalogs').mockResolvedValue()
+    vi.spyOn(store, 'loadCustomParts').mockResolvedValue()
+    vi.spyOn(store, 'loadCustomPartMaterialsForTowers').mockResolvedValue({})
+
+    const saveClosetSpy = vi.spyOn(ClosetService, 'saveCloset').mockResolvedValue({
+      id: 'closet-123',
+      name: 'Custom part-test',
+    })
+    vi.spyOn(ClosetService, 'getCabinetPrice').mockResolvedValue({
+      auto_pricing: [{ code: 'CAS158415', new_cabinet_price: '350.00' }],
+    })
+    vi.spyOn(ClosetService, 'getCustomPartPrice').mockResolvedValue({
+      part_prices: { final_price: 90, parts_title: 'Panel', material_title: 'Shinoki', part_material_color: 'Cinnamon' },
+    })
+    vi.spyOn(ClosetService, 'getCartSnapshot').mockResolvedValue({
+      cart: [],
+      orders: {},
+      currentOrderId: null,
+    })
+    vi.spyOn(ClosetService, 'saveCartSnapshot').mockResolvedValue({ success: true })
+
+    const wrapper = mount(ReviewPage, {
+      global: {
+        stubs: {
+          TopToolbar: true,
+          OpenDesignModal: true,
+          FooterBar: true,
+          MaterialSelectionForm: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    const cartBtn = wrapper.findAll('button').find((b) => b.text().includes('Send to Cart'))!
+    await cartBtn.trigger('click')
+    await flushPromises()
+
+    expect(saveClosetSpy).toHaveBeenCalledTimes(1)
+    expect(store.currentClosetId).toBeNull()
+    expect(store.currentClosetName).toBe('')
+    expect(store.towers).toEqual([])
+    // Saved closet record remains available locally and in DB for Open Design
+    expect(store.closets.some((c) => c.id === 'closet-123' && c.name === 'Custom part-test')).toBe(true)
+
+    localStorage.clear()
+  })
 })

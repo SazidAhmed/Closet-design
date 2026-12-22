@@ -198,4 +198,78 @@ describe('OpenDesignModal', () => {
     expect(store.currentClosetName).toBe('Master Walk-In')
     expect(store.closets[0]?.name).toBe('Master Walk-In')
   })
+
+  it('redirects from FloorPlan to /closet/build with design loaded when opening a saved design', async () => {
+    localStorage.setItem('access_token', 'mock_token_abc')
+    const { createRouter, createMemoryHistory } = await import('vue-router')
+    const { default: FloorPlan } = await import('../src/features/closet/views/FloorPlan.vue')
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/closet/floorplan', component: FloorPlan },
+        { path: '/closet/build', component: { template: '<div>Build Closet</div>' } },
+      ],
+    })
+    await router.push('/closet/floorplan')
+    await router.isReady()
+
+    const savedDesign = {
+      id: 'closet-floorplan-open-1',
+      name: 'Custom part-test',
+      shelves: [
+        {
+          id: 'tower-1',
+          label: 'Shelves 1',
+          categoryCode: 'CAS',
+          catalogId: 190,
+          width: 30,
+          height: 84,
+          depth: 23,
+          wallId: 'wall-1',
+          positionAlongWall: 0.5,
+          accessories: [],
+        },
+      ],
+      room: {
+        shape: 'rectangular',
+        height: 96,
+        walls: [
+          { id: 'wall-1', length: 96, position: [0, 0], angle: 0, hasCloset: true, thickness: 5, label: '1', visible: true },
+        ],
+        items: [],
+      },
+      cabinet: { thickness: 0.75, depth: 23, height: 84, width: 96 },
+      materials: { box_materials: { id: 1, title: 'Natural Plywood' } },
+      created_at: '2026-12-22T20:07:00Z',
+      updated_at: '2026-12-22T20:07:00Z',
+    }
+
+    vi.mocked(ClosetService.getClosets).mockResolvedValueOnce([savedDesign])
+    vi.mocked(ClosetService.getClosetById).mockResolvedValueOnce(savedDesign)
+
+    const store = useClosetStore()
+    const wrapper = mount(FloorPlan, {
+      global: {
+        plugins: [router],
+        stubs: {
+          FooterBar: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.find('button[title="Open Design"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-testid="open-design-btn-closet-floorplan-open-1"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-open-yes"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/closet/build')
+    expect(store.currentClosetId).toBe('closet-floorplan-open-1')
+    expect(store.currentClosetName).toBe('Custom part-test')
+    expect(store.towers).toHaveLength(1)
+  })
 })

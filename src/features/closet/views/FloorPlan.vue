@@ -72,6 +72,11 @@ function navigateToBuild() {
   router.push("/closet/build");
 }
 
+function handleDesignOpened() {
+  closeDesignModal();
+  router.push("/closet/build");
+}
+
 const showClosetNameDialog = ref(false);
 const closetNameInput = ref("");
 const closetNameInputRef = ref<HTMLInputElement | null>(null);
@@ -4259,6 +4264,7 @@ function dimLinePoints(wall: {
       v-if="!props.elevationOnly"
       :open="isOpenModalOpen"
       @close="closeDesignModal"
+      @opened="handleDesignOpened"
     />
 
     <div :class="['floorplan-body', { 'elevation-only': props.elevationOnly }]">
