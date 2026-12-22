@@ -9,7 +9,7 @@ const props = withDefaults(
     helperText?: string;
   }>(),
   {
-    helperText: 'Automatically selected based on color (read-only)',
+    helperText: 'Automatically selected based on color',
   }
 );
 
